@@ -260,6 +260,7 @@ body.sidebar-collapsed .home-row {
   place-items: center;
 }
 .project-dot svg { width: 16px; height: 16px; }
+.project-emoji { font-size: 15px; line-height: 1; }
 .project-dot.active,
 .project-dot:hover,
 .project-add:hover,

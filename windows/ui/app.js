@@ -562,6 +562,7 @@ function render() {
   document.body.classList.toggle("sidebar-collapsed", state.collapsed);
   document.body.classList.toggle("no-detail-motion", state.settings.detail_motion === false);
   $("sidebar").innerHTML = sidebarHtml();
+  document.querySelector(".project-dot.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   $("main").innerHTML = mainHtml();
   syncThemePanel();
   const detail = $("detail");
@@ -618,6 +619,8 @@ function laneChoices(lanes) {
 
 const WORKSPACE_ICONS = [
   ["home", "Home"],
+  ["hammer", "Hammer"],
+  ["cap", "Graduation cap"],
   ["folder", "Folder"],
   ["book", "Book"],
   ["code", "Code"],
@@ -690,13 +693,60 @@ function icon(name) {
     rocket: '<path d="M12 19s6-3 6-10a6 6 0 0 0-12 0c0 7 6 10 6 10Z"/><path d="M9 19c-2 1-3 3-3 3s2-1 3-3M15 19c2 1 3 3 3 3s-2-1-3-3"/>',
     coffee: '<path d="M5 8h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z"/><path d="M16 9h2a3 3 0 0 1 0 6h-2M6 21h10"/>',
     heart: '<path d="M12 19s-7-4.4-7-9a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 4.6-7 9-7 9Z"/>',
+    hammer: '<path d="m14.5 6.5 3 3"/><path d="M4 20 12.5 11.5"/><path d="m11 4 2.2 2.2 4.3-1.7 2 2-1.7 4.3L20 13l-3.2 3.2-2.2-2.2L8.2 20.4 3.6 15.8 10.2 9.2 8 7Z"/>',
+    cap: '<path d="M3 10 12 5l9 5-9 5-9-5Z"/><path d="M7 12.2V16c0 1.4 2.2 2.5 5 2.5s5-1.1 5-2.5v-3.8"/><path d="M21 10v6"/>',
   };
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">${paths[name] || ""}</svg>`;
 }
 
+const PROJECT_ICON_ALIAS = {
+  hammer: "hammer",
+  "hammer.fill": "hammer",
+  house: "home",
+  "house.fill": "home",
+  graduationcap: "cap",
+  "graduationcap.fill": "cap",
+  "doc.text": "notes",
+  "doc.fill": "notes",
+  "folder.fill": "folder",
+  "globe.americas": "globe",
+  "globe.americas.fill": "globe",
+  "book.fill": "book",
+  "briefcase.fill": "briefcase",
+  "star.fill": "star",
+  "flag.fill": "flag",
+  "bolt.fill": "bolt",
+  "leaf.fill": "leaf",
+  "music.note": "music",
+  "camera.fill": "camera",
+  "cart.fill": "cart",
+  "moon.fill": "moon",
+  "sun.max.fill": "sun",
+  "cloud.fill": "cloud",
+  "key.fill": "key",
+  "chart.bar.fill": "chart",
+  "cup.and.saucer.fill": "coffee",
+  "heart.fill": "heart",
+  airplane: "plane",
+  "flask.fill": "beaker",
+  "chevron.left.forwardslash.chevron.right": "code",
+};
+
+function projectGlyph(name) {
+  const raw = String(name || "");
+  if (!raw || raw === "folder" || raw === "folder.fill") return "home";
+  if (PROJECT_ICON_ALIAS[raw]) return PROJECT_ICON_ALIAS[raw];
+  const bare = raw.replace(/\.fill$/, "");
+  if (PROJECT_ICON_ALIAS[bare]) return PROJECT_ICON_ALIAS[bare];
+  return bare;
+}
+
 function workspaceMark(item) {
-  const name = !item.icon || item.icon === "folder" ? "home" : item.icon;
-  return icon(name);
+  const raw = String(item.icon || "");
+  if (raw && /\p{Extended_Pictographic}/u.test(raw)) return `<span class="project-emoji">${esc(raw)}</span>`;
+  const name = projectGlyph(raw);
+  const drawn = icon(name);
+  return drawn.includes("<path") || drawn.includes("<circle") || drawn.includes("<rect") ? drawn : icon("home");
 }
 
 function sideSection(id, title, body) {
