@@ -822,7 +822,7 @@ function projectMenuItems(item) {
     <button type="button" class="menu-item" data-action="rename-project">Rename</button>
     <button type="button" class="menu-item" data-action="theme">Edit theme…</button>
     <button type="button" class="menu-item" data-action="project-settings">Project settings…</button>
-    <button type="button" class="menu-item" data-action="page" data-page="modules">New module…</button>
+    <button type="button" class="menu-item" data-action="new-module">New module…</button>
     <button type="button" class="menu-item" data-action="export-project">Export project…</button>
     <button type="button" class="menu-item" data-action="page" data-page="archived">Archived work items…</button>
     <button type="button" class="menu-item" data-action="manage-projects">Manage projects…</button>
@@ -884,16 +884,20 @@ function overviewHtml() {
   return `<div class="page"><div class="page-head">${crumb("Overview")}<div class="grow"></div><button class="ghost" data-action="project-settings">Edit project</button>${themeButton()}</div><div class="overview"><div class="overview-grid"><div class="overview-stack"><section class="overview-card"><h3>Due dates</h3>${overviewGroup("Overdue", overdue, true, "Nothing overdue.")}${overviewGroup("Next 7 days", upcoming, false, "Nothing due this week.")}</section><section class="overview-card"><h3>Recently completed</h3>${recentRows}</section></div><div class="overview-stack"><section class="overview-card"><h3>Progress</h3><p class="overview-stat">${finished.length} of ${tasks.length} <span>complete</span></p><div class="meter"><span style="width:${pct}%"></span></div><p class="overview-meta">${open.length} open · ${doing} in progress</p><button class="ghost" data-action="page" data-page="board">Open board</button></section><section class="overview-card"><h3>Modules</h3>${modules}</section><section class="overview-card"><h3>Labels</h3>${labels}</section></div></div></div></div>`;
 }
 
+function moduleCard(item) {
+  const data = board();
+  const mine = (data?.tasks || []).filter((task) => task.module_id === item.id);
+  const done = mine.filter((task) => task.status === "done").length;
+  const pct = mine.length ? Math.round((done / mine.length) * 100) : 0;
+  const pinned = (data?.pins || []).some((pin) => pin.kind === "module" && pin.item_id === item.id);
+  const description = item.description ? esc(item.description) : "No description.";
+  return `<article class="module-card" data-module="${esc(item.name)}"><div class="module-card-top">${icon("module")}<strong>${esc(item.name)}</strong><button type="button" class="ghost" data-action="edit-module" data-id="${esc(item.id)}">Edit</button></div><p class="muted">${description}</p><div class="meter"><span style="width:${pct}%"></span></div><div class="module-card-foot"><span class="muted">${done} of ${mine.length} done</span><button type="button" class="ghost" data-action="pin" data-kind="module" data-id="${esc(item.id)}">${pinned ? "Unpin" : "Pin"}</button><button type="button" class="ghost" data-action="filter-module" data-id="${esc(item.id)}">View on board</button><button type="button" class="ghost" data-action="delete-module" data-id="${esc(item.id)}">Delete</button></div></article>`;
+}
+
 function modulesHtml() {
   const data = board();
-  const rows = data.modules.map((item) => {
-    const mine = data.tasks.filter((task) => task.module_id === item.id);
-    const done = mine.filter((task) => task.status === "done").length;
-    const pct = mine.length ? Math.round((done / mine.length) * 100) : 0;
-    const pinned = (data.pins || []).some((pin) => pin.kind === "module" && pin.item_id === item.id);
-    return `<div class="entity"><div class="grow"><strong>${esc(item.name)}</strong><div class="muted">${done} of ${mine.length} done</div><div class="meter"><span style="width:${pct}%"></span></div></div><button class="ghost" data-action="pin" data-kind="module" data-id="${esc(item.id)}">${pinned ? "Unpin" : "Pin"}</button><button class="ghost" data-action="delete-module" data-id="${esc(item.id)}">Delete</button></div>`;
-  }).join("") || `<p class="muted">No modules in this project yet.</p>`;
-  return `<div class="page"><div class="page-head">${crumb("Modules")}<div class="grow"></div>${themeButton()}</div><div class="stack narrow"><form class="entity-form" data-form="module"><input class="field" name="name" placeholder="New module" required><button class="primary">Add</button></form>${rows}</div></div>`;
+  const cards = (data.modules || []).map(moduleCard).join("") || `<p class="muted module-empty">No modules in this project yet.</p>`;
+  return `<div class="page"><div class="page-head">${crumb("Modules")}<div class="grow"></div><button class="primary" data-action="new-module">New module</button>${themeButton()}</div><div class="module-grid">${cards}</div></div>`;
 }
 
 function labelColorMenu(item) {
@@ -1353,7 +1357,14 @@ function overlayHtml() {
   if (state.dialog?.kind === "icon") return iconDialog();
   if (state.dialog?.kind === "projects") return projectsDialog();
   if (state.dialog?.kind === "import") return importDialog();
+  if (state.dialog?.kind === "module") return moduleDialog();
   return "";
+}
+
+function moduleDialog() {
+  const dialog = state.dialog || {};
+  const title = dialog.moduleId ? "Edit module" : "New module";
+  return `<div class="scrim centered" data-action="close-overlay"><form class="dialog" data-form="module-editor" data-stop="1"><h2>${title}</h2><label class="block">Name</label><input class="field" name="name" value="${esc(dialog.name || "")}" placeholder="Onboarding" required autofocus><label class="block">Description</label><textarea class="field" name="description" rows="3" placeholder="What this module delivers">${esc(dialog.description || "")}</textarea><div class="dialog-actions"><button type="button" class="ghost" data-action="close-overlay">Cancel</button><button class="primary">${dialog.moduleId ? "Save" : "Create"}</button></div></form></div>`;
 }
 
 function laneNameDialog() {
@@ -1447,14 +1458,23 @@ function settingsDialog() {
 
 function searchHtml() {
   const results = state.search.results;
+  const projects = (results?.projects || []).map((item) =>
+    `<button class="result" data-action="pick-search" data-kind="project" data-id="${esc(item.id)}"><strong>${esc(item.name)}</strong></button>`
+  ).join("");
   const tasks = (results?.tasks || []).map((task) =>
     `<button class="result" data-action="pick-search" data-kind="task" data-id="${esc(task.id)}" data-project="${esc(task.project_id)}"><strong>${esc(task.title)}</strong><div class="muted">${esc(task.number)}</div></button>`
   ).join("");
-  const projects = (results?.projects || []).map((item) =>
-    `<button class="result" data-action="pick-search" data-kind="project" data-id="${esc(item.id)}">${esc(item.name)}</button>`
+  const modules = (results?.modules || []).map((item) =>
+    `<button class="result" data-action="pick-search" data-kind="module" data-id="${esc(item.id)}" data-project="${esc(item.project_id)}"><strong>${esc(item.name)}</strong><div class="muted">Module</div></button>`
   ).join("");
-  const empty = state.search.query && !tasks && !projects ? `<p class="muted">No matches.</p>` : "";
-  return `<div class="scrim centered" data-action="close-overlay"><div class="palette" data-stop="1"><input id="search-input" placeholder="Search projects and work items" value="${esc(state.search.query)}"><div id="search-results">${projects}${tasks}${empty}</div></div></div>`;
+  const empty = state.search.query && !projects && !tasks && !modules ? `<p class="muted">No matches.</p>` : "";
+  const sections = [
+    projects ? `<div class="menu-section">Projects</div>${projects}` : "",
+    tasks ? `<div class="menu-section">Work items</div>${tasks}` : "",
+    modules ? `<div class="menu-section">Modules</div>${modules}` : "",
+    empty,
+  ].join("");
+  return `<div class="scrim centered" data-action="close-overlay"><div class="palette" id="search-palette" data-stop="1"><input id="search-input" placeholder="Search projects, modules, and work items" value="${esc(state.search.query)}"><div id="search-results">${sections}</div></div></div>`;
 }
 
 function iconGrid(chosen) {
@@ -2449,6 +2469,19 @@ document.addEventListener("click", async (event) => {
     state.openMenu = "";
     state.dialog = { kind: "project-settings" };
     render();
+  } else if (action === "new-module") {
+    state.openMenu = "";
+    state.search = null;
+    state.dialog = { kind: "module", name: "", description: "" };
+    render();
+    document.querySelector("form[data-form='module-editor'] input[name='name']")?.focus();
+  } else if (action === "edit-module") {
+    const item = (board()?.modules || []).find((module) => module.id === button.dataset.id);
+    if (!item) return;
+    state.openMenu = "";
+    state.dialog = { kind: "module", moduleId: item.id, name: item.name, description: item.description || "" };
+    render();
+    document.querySelector("form[data-form='module-editor'] input[name='name']")?.focus();
   } else if (action === "manage-projects") {
     state.openMenu = "";
     state.dialog = { kind: "projects", projects: await call("list_projects", { includeArchived: true }) };
@@ -2552,12 +2585,18 @@ document.addEventListener("click", async (event) => {
       await load();
     }
   } else if (action === "pick-search") {
-    const nextId = button.dataset.kind === "project" ? button.dataset.id : button.dataset.project;
+    const kind = button.dataset.kind;
+    const nextId = kind === "project" ? button.dataset.id : button.dataset.project;
     enterProject(nextId);
-    if (button.dataset.kind === "task") {
+    if (kind === "task") {
       state.page = "board";
       state.selected = button.dataset.id;
       state.draft = null;
+    } else if (kind === "module") {
+      state.page = "board";
+      state.selected = null;
+      state.draft = null;
+      state.filters = { kinds: [], priorities: [], labels: [], module: button.dataset.id };
     } else if (state.page === "home") {
       applyView(state.projectId);
     }
@@ -2748,8 +2787,18 @@ document.addEventListener("submit", async (event) => {
       }
     } else if (form.dataset.form === "edit") {
       await saveComposer();
-    } else if (form.dataset.form === "module") {
-      await call("create_module", { projectId: state.projectId, name: String(data.get("name") || "") });
+    } else if (form.dataset.form === "module" || form.dataset.form === "module-editor") {
+      const name = String(data.get("name") || "").trim();
+      const description = String(data.get("description") || "");
+      if (state.dialog?.moduleId) {
+        const item = (board()?.modules || []).find((module) => module.id === state.dialog.moduleId);
+        if (!item) return;
+        await call("update_module", { module: { ...item, name, description } });
+      } else {
+        await call("create_module", { projectId: state.projectId, name, description });
+      }
+      state.page = "modules";
+      closeOverlay();
       await reload();
     } else if (form.dataset.form === "label") {
       await call("create_label", { projectId: state.projectId, name: String(data.get("name") || ""), color: String(data.get("color") || "blue") });
@@ -3075,6 +3124,10 @@ document.addEventListener("keydown", (event) => {
         state.addingLane = false;
         render.force = true;
         render();
+        return;
+      }
+      if (field.closest?.("#overlay")) {
+        closeOverlay();
         return;
       }
       state.escBlurAt = Date.now();

@@ -22,6 +22,7 @@ commands.allow = [
   "update_label",
   "delete_label",
   "create_module",
+  "update_module",
   "delete_module",
   "create_lane",
   "rename_lane",

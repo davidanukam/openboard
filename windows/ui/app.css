@@ -1091,6 +1091,33 @@ textarea.field { min-height: 140px; resize: vertical; }
 .meter { height: 4px; margin-top: 6px; border-radius: 999px; background: var(--pill); overflow: hidden; }
 .meter span { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
 .stack.narrow { max-width: 680px; }
+.module-grid {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  align-content: start;
+  padding: 8px 18px 18px;
+}
+.module-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+}
+.module-card-top, .module-card-foot { display: flex; align-items: center; gap: 8px; }
+.module-card-top svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.module-card-top strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.module-card .muted { margin: 0; }
+.module-card-foot { flex-wrap: wrap; }
+.module-card-foot .muted { margin-right: auto; }
+.module-empty { grid-column: 1 / -1; }
 .colors { display: flex; gap: 6px; }
 .theme-panel {
   --ed-pad: rgba(0, 0, 0, 0.045);

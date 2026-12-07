@@ -222,8 +222,18 @@ fn delete_label(state: State<AppState>, id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn create_module(state: State<AppState>, project_id: String, name: String) -> Result<Module, String> {
-    state.store.create_module(project_id, name, String::new()).map_err(fail)
+fn create_module(
+    state: State<AppState>,
+    project_id: String,
+    name: String,
+    description: Option<String>,
+) -> Result<Module, String> {
+    state.store.create_module(project_id, name, description.unwrap_or_default()).map_err(fail)
+}
+
+#[tauri::command]
+fn update_module(state: State<AppState>, module: Module) -> Result<Module, String> {
+    state.store.update_module(module).map_err(fail)
 }
 
 #[tauri::command]
@@ -430,6 +440,7 @@ fn main() {
             update_label,
             delete_label,
             create_module,
+            update_module,
             delete_module,
             create_lane,
             rename_lane,
