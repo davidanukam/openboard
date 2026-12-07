@@ -1,0 +1,29 @@
+# Builds the Windows app. The core's own checks stay in ci.yml.
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows/src-tauri
+      - name: Formatting
+        run: cargo fmt --check
+        working-directory: windows/src-tauri
+      - name: Build
+        run: cargo build --locked
+        working-directory: windows/src-tauri

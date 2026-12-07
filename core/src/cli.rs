@@ -81,24 +81,52 @@ fn take_store_option(args: &mut Vec<String>) -> Option<String> {
 }
 
 /// The store the app and the command share when no other path is given.
+///
+/// macOS keeps it in `~/Library/Application Support/OpenBoard/`. Windows keeps it in
+/// `%APPDATA%\OpenBoard\`. Everywhere else it is the XDG data folder, `~/.local/share` unless
+/// `XDG_DATA_HOME` names another. A store left under the app's previous name is copied across once.
 pub fn default_store() -> String {
-    let home = std::env::var("HOME").map(PathBuf::from).unwrap_or_default();
-    #[cfg(target_os = "macos")]
-    let path = home.join("Library/Application Support/OpenBoard/OpenBoard.sqlite");
-    // Elsewhere the XDG data folder, `~/.local/share` unless `XDG_DATA_HOME` names another.
-    #[cfg(not(target_os = "macos"))]
-    let path = std::env::var("XDG_DATA_HOME")
-        .ok()
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .unwrap_or_else(|| home.join(".local/share"))
-        .join("OpenBoard/OpenBoard.sqlite");
-    // Data kept under the app's previous name comes along the first time.
+    let path = data_directory().join("OpenBoard.sqlite");
     let _ = crate::previous::adopt_data(&path);
     path.to_string_lossy().into_owned()
+}
+
+fn data_directory() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        let root = std::env::var_os("APPDATA")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        return root.join("OpenBoard");
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        return home.join("Library").join("Application Support").join("OpenBoard");
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let home = std::env::var("HOME").map(PathBuf::from).unwrap_or_default();
+        std::env::var("XDG_DATA_HOME")
+            .ok()
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .unwrap_or_else(|| home.join(".local/share"))
+            .join("OpenBoard")
+    }
 }
 
 fn fail(message: &str) -> i32 {
     eprintln!("openboard: {message}");
     1
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_default_store_is_the_openboard_database() {
+        let path = super::default_store().replace('\\', "/");
+        assert!(path.ends_with("OpenBoard/OpenBoard.sqlite"), "{path}");
+    }
 }

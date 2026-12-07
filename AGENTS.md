@@ -62,8 +62,8 @@ can undo in the app.
 
 ## Where the data is
 
-`~/Library/Application Support/OpenBoard/OpenBoard.sqlite` on a Mac, `~/.local/share/OpenBoard/OpenBoard.sqlite`
-on Linux. Pass `--store <path>` or set
+`~/Library/Application Support/OpenBoard/OpenBoard.sqlite` on a Mac, `%APPDATA%\OpenBoard\OpenBoard.sqlite`
+on Windows, `~/.local/share/OpenBoard/OpenBoard.sqlite` on Linux. Pass `--store <path>` or set
 `OPENBOARD_STORE` to use another file, for example a copy in `/tmp` for trying things out.
 
 <!-- The app's built-in guide (`openboard help`, the MCP server's instructions) ends above this line. -->
@@ -94,6 +94,7 @@ Rust core plus a SwiftUI app, local SQLite data, no server, no Xcode project.
   - `pages.rs` Home, Overview, Kanban, List, Modules, Labels, archived items. `panel.rs` the task panel. `dialogs.rs` prompts, the work item and project forms, Settings, Ctrl K, export, import. `sidebar.rs`.
   - It draws with Cairo unless `GSK_RENDERER` is set (the numbers are in the README and beside the line in `main`). Below 1100 px wide (`State::compact`, half a screen when tiled) the sidebar gives way to an open task panel and Home stacks.
   - Check: `cd linux && cargo test && cargo clippy --all-targets`, then look at the window in light and dark with `OPENBOARD_STORE` on a copy in `/tmp`. `linux/install.sh` builds and installs for the user; in a release download it installs the binary beside it (`release.yml` packs it).
+- `windows/` the Windows app, crate `openboard-windows`: a Tauri 2 window on the same core by path. The page is `windows/ui` (HTML, CSS, and JavaScript). One executable, `openboard`: the window without arguments, the agent command with them. WebView2 draws the page. Lanes can be added, renamed, reordered, and deleted from the board; Home, filters, display, import, and export match the macOS app. Check with `cd windows/src-tauri && cargo build`, then open the window with `OPENBOARD_STORE` pointed at a copy.
 - `samples/sample-data.json` is an export file with test data (5 projects, cycles, modules, labels). A Rust test imports it, so keep it in step with the export format.
 - Lanes: every project has one Backlog lane plus board lanes typed To Do, In Progress, or Done. A task's status is always its lane's type; Rust keeps them in sync.
 - `site/` the website: one landing page (`index.html`, `styles.css`, `main.js`, and `theme.js`, a working copy of the theme editor that recolors a small window), plain HTML/CSS/JS with no build step, showing the app's light look. `site/shared/` holds `facts.js` (the numbers and links), `clips/` (videos), `shots/`, and `icons/`. Downloads link to `releases/latest/download/OpenBoard.dmg`.

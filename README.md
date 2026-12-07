@@ -106,6 +106,22 @@ Notes are Markdown, formatted as you type; the line with the caret shows its mar
 swipe on the sidebar goes to the next project. Right-click a project or a pin to move it. The app
 icon is chosen in Settings.
 
+## Windows
+
+The same Rust core with a Tauri window, in `windows/`. Windows 10 or later. WebView2 draws the page and ships with Windows 11.
+
+```powershell
+git clone https://github.com/igorsyrbu/openboard
+cd openboard\windows\src-tauri
+cargo build --release
+```
+
+That builds `target\release\openboard.exe`. Run it with no arguments to open the window. With arguments it is the agent command (`openboard projects`, `openboard mcp`). The data is `%APPDATA%\OpenBoard\OpenBoard.sqlite`, with a daily JSON backup in `Backups` beside it.
+
+Shortcuts use Ctrl where the Mac uses ⌘: Ctrl+K search, Ctrl+N new work item, Ctrl+Shift+N new project, Ctrl+0 Home, Ctrl+1 to Ctrl+4 the project pages, Ctrl+S or Ctrl+\ the sidebar, Ctrl+] and Ctrl+[ move the selected item a lane, Ctrl+Enter marks it done, Alt+Left and Alt+Right switch projects, Ctrl+, Settings.
+
+Drag a lane by its header to reorder it. The lane menu renames it, sets what it counts as, moves it, or deletes it. The + after the last lane adds one. Home shows what is overdue, due this week, and in progress. Settings exports and imports the JSON file.
+
 ## Build from source
 
 Requirements: macOS 15 or later, the Xcode Command Line Tools (`xcode-select --install`), and
@@ -136,12 +152,16 @@ Agents use the same names and rules as the app, and archive instead of delete. T
 ## How it's built
 
 ```text
-SwiftUI app (Sources/OpenBoard)
-   |  generated Swift bindings (UniFFI)
+SwiftUI app (Sources/OpenBoard) on macOS
+GTK app (linux/) on Linux
+Tauri window (windows/) on Windows
+   |  the same Rust core
 Rust core (core/): models, rules, SQLite, export and import, the agent command
 ```
 
-Data lives in `~/Library/Application Support/OpenBoard/OpenBoard.sqlite`. The website is in
+Data lives in `~/Library/Application Support/OpenBoard/OpenBoard.sqlite` on a Mac,
+`%APPDATA%\OpenBoard\OpenBoard.sqlite` on Windows, and
+`~/.local/share/OpenBoard/OpenBoard.sqlite` on Linux. The website is in
 [site/](site/README.md). The second half of [AGENTS.md](AGENTS.md) is the map of the code and its
 rules, for people and agents changing it.
 
