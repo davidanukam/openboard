@@ -118,6 +118,8 @@ cargo build --release
 
 That builds `target\release\openboard.exe`. Run it with no arguments to open the window. With arguments it is the agent command (`openboard projects`, `openboard mcp`). The data is `%APPDATA%\OpenBoard\OpenBoard.sqlite`, with a daily JSON backup in `Backups` beside it.
 
+To make the installer, install the Tauri command once with `cargo install tauri-cli --version "^2.0.0" --locked`, then from `windows\src-tauri` run `cargo tauri build`. The setup program is `target\release\bundle\nsis\OpenBoard_0.1.0_x64-setup.exe`. It installs OpenBoard for the current user, adds an OpenBoard shortcut to the Start menu, and registers an uninstaller. Administrator rights are not required.
+
 Shortcuts use Ctrl where the Mac uses ⌘: Ctrl+K search, Ctrl+N new work item, Ctrl+Shift+N new project, Ctrl+0 Home, Ctrl+1 to Ctrl+4 the project pages, Ctrl+S or Ctrl+\ the sidebar, Ctrl+] and Ctrl+[ move the selected item a lane, Ctrl+Enter marks it done, Alt+Left and Alt+Right switch projects, Ctrl+, Settings.
 
 Drag a lane by its header to reorder it. The lane menu renames it, sets what it counts as, moves it, or deletes it. The + after the last lane adds one. Home shows what is overdue, due this week, and in progress. Settings exports and imports the JSON file.
