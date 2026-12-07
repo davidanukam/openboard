@@ -89,6 +89,8 @@ const state = {
   openMenu: "",
   calendar: null,
   collapsed: localStorage.getItem("openboard.sidebar") === "collapsed",
+  views: loadViews(),
+  viewBound: false,
   editingNotes: false,
   noteLine: 0,
   editingLabel: "",
@@ -108,6 +110,155 @@ function loadSections() {
   } catch {
     return {};
   }
+}
+
+const PROJECT_PAGES = new Set(["overview", "board", "modules", "labels", "archived"]);
+const DISPLAY_KEYS = ["density", "done_window", "show_task_id", "show_priority", "show_due_date", "show_labels", "show_module", "show_backlog"];
+
+function loadViews() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem("openboard.views") || "{}");
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function blankFilters() {
+  return { kinds: [], priorities: [], labels: [], module: "" };
+}
+
+function cloneFilters(filters) {
+  const source = filters || {};
+  return {
+    kinds: Array.isArray(source.kinds) ? source.kinds.slice() : [],
+    priorities: Array.isArray(source.priorities) ? source.priorities.slice() : [],
+    labels: Array.isArray(source.labels) ? source.labels.slice() : [],
+    module: source.module || "",
+  };
+}
+
+function displaySnapshot() {
+  const display = {};
+  DISPLAY_KEYS.forEach((key) => { display[key] = state.settings[key]; });
+  return display;
+}
+
+function blankView() {
+  return {
+    page: "board",
+    layout: "kanban",
+    filters: blankFilters(),
+    display: {
+      density: "comfortable",
+      done_window: "month",
+      show_task_id: true,
+      show_priority: true,
+      show_due_date: true,
+      show_labels: true,
+      show_module: true,
+      show_backlog: true,
+    },
+    selected: null,
+  };
+}
+
+function viewFromState() {
+  return {
+    page: PROJECT_PAGES.has(state.page) ? state.page : "board",
+    layout: state.layout === "list" ? "list" : "kanban",
+    filters: cloneFilters(state.filters),
+    display: displaySnapshot(),
+    selected: state.page === "board" ? (state.selected || null) : null,
+  };
+}
+
+function normalizeView(raw) {
+  const base = blankView();
+  if (!raw || typeof raw !== "object") return base;
+  return {
+    page: PROJECT_PAGES.has(raw.page) ? raw.page : "board",
+    layout: raw.layout === "list" ? "list" : "kanban",
+    filters: cloneFilters(raw.filters),
+    display: { ...base.display, ...(raw.display || {}) },
+    selected: raw.selected || null,
+  };
+}
+
+function persistViews() {
+  localStorage.setItem("openboard.views", JSON.stringify(state.views));
+}
+
+function rememberView() {
+  const id = state.projectId;
+  if (!id || !state.viewBound) return;
+  const previous = normalizeView(state.views[id]);
+  const onProject = PROJECT_PAGES.has(state.page);
+  const next = {
+    page: onProject ? state.page : previous.page,
+    layout: state.layout === "list" ? "list" : "kanban",
+    filters: cloneFilters(state.filters),
+    display: displaySnapshot(),
+    selected: state.page === "board" ? (state.selected || null) : (onProject ? null : previous.selected),
+  };
+  if (JSON.stringify(state.views[id] || null) === JSON.stringify(next)) return;
+  state.views[id] = next;
+  persistViews();
+}
+
+function applyView(id) {
+  if (!state.views[id]) state.views[id] = blankView();
+  const view = normalizeView(state.views[id]);
+  state.views[id] = view;
+  state.page = view.page;
+  state.layout = view.layout;
+  state.filters = cloneFilters(view.filters);
+  Object.assign(state.settings, view.display);
+  state.selected = view.selected;
+  state.draft = null;
+  state.addingLane = false;
+  state.openMenu = "";
+  state.calendar = null;
+  applyTheme();
+}
+
+function bindView() {
+  if (state.viewBound || !state.projectId) return;
+  state.viewBound = true;
+  const display = displaySnapshot();
+  const layout = state.layout === "list" ? "list" : "kanban";
+  let changed = false;
+  (state.snap?.projects || []).forEach((item) => {
+    if (state.views[item.id]) return;
+    const view = blankView();
+    view.display = { ...display };
+    view.layout = layout;
+    if (item.id === state.projectId) {
+      const live = viewFromState();
+      view.page = live.page;
+      view.filters = live.filters;
+      view.selected = live.selected;
+    }
+    state.views[item.id] = view;
+    changed = true;
+  });
+  if (!state.views[state.projectId]) {
+    state.views[state.projectId] = viewFromState();
+    changed = true;
+  }
+  if (changed) persistViews();
+  const stayHome = state.page === "home";
+  applyView(state.projectId);
+  if (stayHome) state.page = "home";
+}
+
+function enterProject(id) {
+  if (!id || id === state.projectId) return false;
+  rememberView();
+  state.projectId = id;
+  localStorage.setItem("openboard.project", id);
+  applyView(id);
+  return true;
 }
 
 const $ = (id) => document.getElementById(id);
@@ -236,8 +387,10 @@ async function load() {
   if (!project() && snap.projects.length) {
     state.projectId = snap.projects[0].id;
     localStorage.setItem("openboard.project", state.projectId);
+    if (state.viewBound) applyView(state.projectId);
     return load();
   }
+  bindView();
   if (state.page === "home") {
     try {
       state.homeTasks = await call("home_tasks");
@@ -399,6 +552,7 @@ function render() {
     syncOpenCard();
     return;
   }
+  rememberView();
   const open = Boolean(state.selected) && state.page === "board";
   const opening = open && state.detailFor !== state.selected && state.settings.detail_motion !== false;
   state.detailFor = open ? state.selected : null;
@@ -510,6 +664,7 @@ function icon(name) {
     expand: '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
     pin: '<path d="M9 4h6l-1 6 3 2v2H7v-2l3-2-1-6Z"/><path d="M12 14v6"/>',
+    unpin: '<path d="M9 4h6l-1 6 3 2v2H7v-2l3-2-1-6Z"/><path d="M12 14v6"/><path d="M5 5l14 14"/>',
     palette: '<circle cx="12" cy="12" r="8"/><circle cx="9" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="13" cy="8" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1" fill="currentColor" stroke="none"/>',
     folder: '<path d="M3 7h6l2 2h10v10H3z"/>',
     book: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 0-3 3z"/><path d="M5 4v16"/>',
@@ -549,6 +704,10 @@ function sideSection(id, title, body) {
   return `<button type="button" class="section-head" data-action="toggle-section" data-section="${id}" aria-expanded="${closed ? "false" : "true"}"><span>${title}</span><i class="chevron${closed ? " closed" : ""}"></i></button>${closed ? "" : body}`;
 }
 
+function pinRow(active, action, id, mark, label, kind) {
+  return `<div class="pin-row${active ? " active" : ""}"><button type="button" class="pin-main" data-action="${action}" data-id="${esc(id)}" title="${esc(label)}">${mark}<span>${esc(label)}</span></button><button type="button" class="pin-off" data-action="pin" data-kind="${kind}" data-id="${esc(id)}" title="Unpin" aria-label="Unpin">${icon("unpin")}</button></div>`;
+}
+
 function sidePageInner(data) {
   const archived = data?.archived?.length || 0;
   const pages = [
@@ -573,11 +732,12 @@ function sidePageInner(data) {
       const item = (data.modules || []).find((module) => module.id === pin.item_id);
       if (!item) return "";
       const active = state.page === "board" && state.filters.module === item.id;
-      return `<button class="label-nav${active ? " active" : ""}" data-action="filter-module" data-id="${esc(item.id)}">${icon("modules")}<span>${esc(item.name)}</span></button>`;
+      return pinRow(active, "filter-module", item.id, icon("modules"), item.name, "module");
     }
     const task = (data.tasks || []).find((item) => item.id === pin.item_id);
     if (!task) return "";
-    return `<button class="label-nav" data-action="open-task" data-id="${esc(task.id)}">${icon("pin")}<span>${esc(task.title)}</span></button>`;
+    const active = state.page === "board" && state.selected === task.id;
+    return pinRow(active, "open-task", task.id, icon("pin"), task.title, "task");
   }).join("");
   const modules = (data.modules || []).map((item) => {
     const active = state.page === "board" && state.filters.module === item.id && !state.filters.labels.length;
@@ -1968,15 +2128,14 @@ document.addEventListener("click", async (event) => {
     if (state.page === "home") await load();
     else render();
   } else if (action === "project") {
-    if (state.page === "home") {
-      state.page = "board";
-      localStorage.setItem("openboard.page", "board");
-      if (button.dataset.id === state.projectId) {
-        render();
-        return;
-      }
+    const id = button.dataset.id;
+    if (!id || (id === state.projectId && state.page !== "home")) return;
+    if (id === state.projectId) {
+      applyView(id);
+      render();
+    } else {
+      slideToWorkspace(id);
     }
-    slideToWorkspace(button.dataset.id);
   } else if (action === "filter-label") {
     state.openMenu = "";
     state.page = "board";
@@ -2001,11 +2160,8 @@ document.addEventListener("click", async (event) => {
     render();
   } else if (action === "open-task") {
     if (state.dragging) return;
-    if (button.dataset.project && button.dataset.project !== state.projectId) {
-      state.projectId = button.dataset.project;
-      localStorage.setItem("openboard.project", state.projectId);
-    }
-    if (state.page === "home" || state.page === "overview") {
+    if (button.dataset.project) enterProject(button.dataset.project);
+    if (state.page !== "board") {
       state.page = "board";
       localStorage.setItem("openboard.page", "board");
     }
@@ -2321,8 +2477,7 @@ document.addEventListener("click", async (event) => {
   } else if (action === "restore-project") {
     const id = button.dataset.id;
     await call("set_project_archived", { id, archived: false });
-    state.projectId = id;
-    state.page = "board";
+    enterProject(id);
     await load();
     if (state.dialog?.kind === "projects") {
       state.dialog.projects = await call("list_projects", { includeArchived: true });
@@ -2333,6 +2488,8 @@ document.addEventListener("click", async (event) => {
     const name = (state.dialog?.projects || state.snap?.projects || []).find((item) => item.id === id)?.name || "this project";
     if (state.settings.confirm_deletes && !confirm(`Delete “${name}”? Its lanes, labels, modules, and tasks are deleted too.`)) return;
     await call("delete_project", { id });
+    delete state.views[id];
+    persistViews();
     if (state.projectId === id) {
       state.projectId = "";
       state.selected = null;
@@ -2395,17 +2552,15 @@ document.addEventListener("click", async (event) => {
       await load();
     }
   } else if (action === "pick-search") {
-    if (button.dataset.kind === "project") {
-      state.projectId = button.dataset.id;
-      state.page = "board";
-      state.selected = null;
-    } else {
-      state.projectId = button.dataset.project;
+    const nextId = button.dataset.kind === "project" ? button.dataset.id : button.dataset.project;
+    enterProject(nextId);
+    if (button.dataset.kind === "task") {
       state.page = "board";
       state.selected = button.dataset.id;
       state.draft = null;
+    } else if (state.page === "home") {
+      applyView(state.projectId);
     }
-    localStorage.setItem("openboard.project", state.projectId);
     closeOverlay();
     await load();
   } else if (action === "toggle-label") {
@@ -2565,9 +2720,9 @@ document.addEventListener("submit", async (event) => {
       const iconName = state.dialog?.icon || "home";
       const created = await call("create_project", { name: String(data.get("name") || "") });
       await call("update_project", { project: { ...created, icon: iconName, theme_grain: 0 } });
-      state.projectId = created.id;
-      localStorage.setItem("openboard.project", state.projectId);
-      state.page = "board";
+      enterProject(created.id);
+      state.views[created.id] = blankView();
+      applyView(created.id);
       closeOverlay();
       await reload();
     } else if (form.dataset.form === "task") {
@@ -3211,11 +3366,8 @@ async function landWorkspace(id) {
   state.spaceSwipe = null;
   if (state.themeEditor?.dirty) flushThemeSave();
   state.themeOpen = false;
-  state.projectId = id;
-  localStorage.setItem("openboard.project", state.projectId);
-  state.selected = null;
   state.editingNotes = false;
-  state.page = "board";
+  enterProject(id);
   await load();
 }
 
