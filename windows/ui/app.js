@@ -447,6 +447,8 @@ function quietFields() {
 }
 
 const PLUS_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
+const MORE_ICON = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></svg>`;
+const CHECK_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 9.2 17 19 7"/></svg>`;
 
 function laneColor(status, name) {
   if (name === "In Review") return "#bf5af2";
@@ -461,6 +463,7 @@ function laneChoices(lanes) {
 }
 
 const WORKSPACE_ICONS = [
+  ["home", "Home"],
   ["folder", "Folder"],
   ["book", "Book"],
   ["code", "Code"],
@@ -537,8 +540,8 @@ function icon(name) {
 }
 
 function workspaceMark(item) {
-  if (!item.icon) return `<i class="dot"></i>`;
-  return icon(item.icon);
+  const name = !item.icon || item.icon === "folder" ? "home" : item.icon;
+  return icon(name);
 }
 
 function sideSection(id, title, body) {
@@ -669,14 +672,56 @@ function projectMenuItems(item) {
     <button type="button" class="menu-item danger" data-action="delete-project" data-id="${esc(item.id)}">Delete…</button>`;
 }
 
+function ago(ms) {
+  if (!ms) return "";
+  const delta = Date.now() - ms;
+  if (delta < 45000) return "now";
+  const minutes = Math.round(delta / 60000);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  if (days < 14) return `${days}d ago`;
+  const date = new Date(ms);
+  return shortDate(isoDate(date.getFullYear(), date.getMonth(), date.getDate()));
+}
+
+function overviewTask(task, done) {
+  const when = task.due_date ? `<span class="due-pill${task.due_date < dayStamp(0) && !done ? " late" : ""}">${esc(shortDate(task.due_date))}</span>` : (done ? `<span class="muted">${esc(ago(task.completed_at))}</span>` : "");
+  const box = done
+    ? `<span class="tick on" aria-hidden="true">${CHECK_ICON}</span>`
+    : `<button type="button" class="tick" data-action="done" data-id="${esc(task.id)}" title="Mark done" aria-label="Mark done"></button>`;
+  return `<div class="overview-row">${box}<button type="button" class="overview-open" data-action="open-task" data-id="${esc(task.id)}"><strong>${esc(task.title)}</strong><span>${esc(code(task))}</span></button>${when}</div>`;
+}
+
+function overviewGroup(title, tasks, late, empty) {
+  const rows = tasks.length ? tasks.map((task) => overviewTask(task, false)).join("") : `<p class="muted">${empty}</p>`;
+  return `<div class="overview-kicker${late ? " late" : ""}">${title}</div>${rows}`;
+}
+
 function overviewHtml() {
   const data = board();
-  const counts = data.lanes.map((lane) => {
-    const count = data.tasks.filter((task) => task.lane_id === lane.id).length;
-    return `<div class="count-card"><span class="muted">${esc(lane.name)}</span><strong>${count}</strong></div>`;
-  }).join("");
-  const open = data.tasks.filter((task) => task.status !== "done").length;
-  return `<div class="page"><div class="page-head">${crumb("Overview")}<div class="grow"></div>${themeButton()}</div><div class="overview"><p>${open} open</p><div class="count-grid">${counts}</div></div></div>`;
+  const tasks = data.tasks || [];
+  const today = dayStamp(0);
+  const week = dayStamp(7);
+  const open = tasks.filter((task) => task.status !== "done");
+  const finished = tasks.filter((task) => task.status === "done");
+  const overdue = open.filter((task) => task.due_date && task.due_date < today).sort((a, b) => a.due_date.localeCompare(b.due_date));
+  const upcoming = open.filter((task) => task.due_date && task.due_date >= today && task.due_date <= week).sort((a, b) => a.due_date.localeCompare(b.due_date));
+  const recent = finished.slice().sort((a, b) => (b.completed_at || 0) - (a.completed_at || 0)).slice(0, 6);
+  const doing = open.filter((task) => task.status === "doing").length;
+  const pct = tasks.length ? Math.round((finished.length / tasks.length) * 100) : 0;
+  const modules = (data.modules || []).map((item) => {
+    const mine = tasks.filter((task) => task.module_id === item.id);
+    const done = mine.filter((task) => task.status === "done").length;
+    return `<button type="button" class="overview-line" data-action="filter-module" data-id="${esc(item.id)}"><span>${esc(item.name)}</span><span class="muted">${done}/${mine.length}</span></button>`;
+  }).join("") || `<p class="muted">No modules yet.</p>`;
+  const labels = (data.labels || []).map((item) => {
+    const color = COLORS[item.color] || item.color || COLORS.blue;
+    return `<button type="button" class="overview-line" data-action="filter-label" data-id="${esc(item.id)}"><span class="menu-label"><i class="dot" style="background:${esc(color)}"></i>${esc(item.name)}</span></button>`;
+  }).join("") || `<p class="muted">No labels yet.</p>`;
+  const recentRows = recent.length ? recent.map((task) => overviewTask(task, true)).join("") : `<p class="muted">Nothing completed yet.</p>`;
+  return `<div class="page"><div class="page-head">${crumb("Overview")}<div class="grow"></div><button class="ghost" data-action="project-settings">Edit project</button>${themeButton()}</div><div class="overview"><div class="overview-grid"><div class="overview-stack"><section class="overview-card"><h3>Due dates</h3>${overviewGroup("Overdue", overdue, true, "Nothing overdue.")}${overviewGroup("Next 7 days", upcoming, false, "Nothing due this week.")}</section><section class="overview-card"><h3>Recently completed</h3>${recentRows}</section></div><div class="overview-stack"><section class="overview-card"><h3>Progress</h3><p class="overview-stat">${finished.length} of ${tasks.length} <span>complete</span></p><div class="meter"><span style="width:${pct}%"></span></div><p class="overview-meta">${open.length} open · ${doing} in progress</p><button class="ghost" data-action="page" data-page="board">Open board</button></section><section class="overview-card"><h3>Modules</h3>${modules}</section><section class="overview-card"><h3>Labels</h3>${labels}</section></div></div></div></div>`;
 }
 
 function modulesHtml() {
@@ -848,7 +893,7 @@ function laneMenu(lane) {
     <button type="button" class="menu-item" data-action="lane-move" data-lane="${esc(lane.id)}" data-index="${index - 1}"${index <= 0 ? " disabled" : ""}>Move left</button>
     <button type="button" class="menu-item" data-action="lane-move" data-lane="${esc(lane.id)}" data-index="${index + 1}"${index < 0 || index >= columns.length - 1 ? " disabled" : ""}>Move right</button>
     <button type="button" class="menu-item danger" data-action="delete-lane" data-lane="${esc(lane.id)}">Delete lane…</button>`;
-  return `<div class="menu-field${open ? " open" : ""}"><button type="button" class="lane-menu menu-button bare" data-action="menu-toggle" data-field="${key}" title="Lane options" aria-label="Lane options">⋯</button><div class="menu-list" role="menu"><button type="button" class="menu-item" data-action="rename-lane" data-lane="${esc(lane.id)}">Rename…</button>${counts ? `<div class="menu-section">Counts as</div>${counts}` : ""}${move}</div></div>`;
+  return `<div class="menu-field${open ? " open" : ""}"><button type="button" class="lane-menu menu-button bare" data-action="menu-toggle" data-field="${key}" title="Lane options" aria-label="Lane options">${MORE_ICON}</button><div class="menu-list" role="menu"><button type="button" class="menu-item" data-action="rename-lane" data-lane="${esc(lane.id)}">Rename…</button>${counts ? `<div class="menu-section">Counts as</div>${counts}` : ""}${move}</div></div>`;
 }
 
 function laneHtml(lane, tasks, rawCount, hiddenDone) {
@@ -1260,7 +1305,7 @@ function iconGrid(chosen) {
 
 function projectDialog() {
   const dialog = state.dialog;
-  const chosen = dialog.icon || "folder";
+  const chosen = dialog.icon || "home";
   return `<div class="scrim centered" data-action="close-overlay"><form class="dialog" data-form="project" data-stop="1"><h2>New project</h2><input class="field" name="name" value="${esc(dialog.name || "")}" placeholder="Project name" required autofocus><div class="icon-section"><div class="icon-section-title">Icon</div><div class="icon-grid">${iconGrid(chosen)}</div></div><div class="dialog-actions"><button type="button" class="ghost" data-action="close-overlay">Cancel</button><button class="primary">Create</button></div></form></div>`;
 }
 
@@ -1656,27 +1701,33 @@ function menuField(key, value, options, inputName, variant) {
 }
 
 function placeMenu() {
-  document.querySelectorAll("body > .menu-list").forEach((node) => node.remove());
   const open = document.querySelector(".menu-field.open");
-  if (!open) return;
+  const floating = [...document.querySelectorAll("body > .menu-list")];
+  if (!open) {
+    floating.forEach((node) => node.remove());
+    return;
+  }
   const button = open.querySelector(".menu-button");
-  const list = open.querySelector(".menu-list");
+  const list = open.querySelector(".menu-list") || floating[0];
+  floating.forEach((node) => { if (node !== list) node.remove(); });
   if (!button || !list) return;
-  document.body.appendChild(list);
+  if (list.parentElement !== document.body) document.body.appendChild(list);
   list.style.display = "block";
   const box = button.getBoundingClientRect();
   const gap = 4;
-  const width = Math.max(180, Math.round(box.width));
+  const width = Math.max(220, Math.round(box.width));
   let left = Math.round(box.left);
   if (left + width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - width - 8);
   const spaceBelow = window.innerHeight - box.bottom - gap - 8;
   const spaceAbove = box.top - gap - 8;
-  const below = spaceBelow >= 160 || spaceBelow >= spaceAbove;
+  const below = spaceBelow >= spaceAbove;
+  const room = Math.max(80, Math.floor(below ? spaceBelow : spaceAbove));
   list.style.position = "fixed";
   list.style.zIndex = "80";
   list.style.left = `${left}px`;
   list.style.width = `${width}px`;
-  list.style.maxHeight = `${Math.round(Math.max(120, Math.min(240, below ? spaceBelow : spaceAbove)))}px`;
+  list.style.maxHeight = `${room}px`;
+  list.style.overflow = "auto";
   list.style.top = below ? `${Math.round(box.bottom + gap)}px` : "auto";
   list.style.bottom = below ? "auto" : `${Math.round(window.innerHeight - box.top + gap)}px`;
 }
@@ -1873,6 +1924,8 @@ document.addEventListener("click", async (event) => {
   }
   rememberDialog();
   render.force = true;
+  const cancelLane = state.addingLane && !event.target.closest("form[data-form='lane']");
+  if (cancelLane) state.addingLane = false;
   const inMenu = event.target.closest(".menu-field, .menu-list");
   const inDate = event.target.closest(".date-field");
   const inTheme = event.target.closest(".theme-panel, [data-action='theme']");
@@ -1887,13 +1940,16 @@ document.addEventListener("click", async (event) => {
   if (detailWasOpen && awayFromDetail) dismissDetail();
   const button = event.target.closest("[data-action]");
   if (!button) {
-    if (menuWasOpen || themeWasOpen || (detailWasOpen && awayFromDetail)) render();
+    if (cancelLane || menuWasOpen || themeWasOpen || (detailWasOpen && awayFromDetail)) render();
     else if (dateWasOpen) paintCalendar();
     else if (event.target.dataset?.action === "close-overlay") closeOverlay();
     return;
   }
   if (dateWasOpen && !menuWasOpen) paintCalendar();
-  if (button.dataset.stop) return;
+  if (button.dataset.stop) {
+    if (cancelLane) render();
+    return;
+  }
   const action = button.dataset.action;
   if (action === "toggle-sidebar") {
     state.collapsed = !state.collapsed;
@@ -1949,7 +2005,7 @@ document.addEventListener("click", async (event) => {
       state.projectId = button.dataset.project;
       localStorage.setItem("openboard.project", state.projectId);
     }
-    if (state.page === "home") {
+    if (state.page === "home" || state.page === "overview") {
       state.page = "board";
       localStorage.setItem("openboard.page", "board");
     }
@@ -1972,7 +2028,7 @@ document.addEventListener("click", async (event) => {
     state.detailTab = button.dataset.tab;
     await load();
   } else if (action === "new-project") {
-    state.dialog = { kind: "project", name: "", icon: "folder", query: "" };
+    state.dialog = { kind: "project", name: "", icon: "home", query: "" };
     state.search = null;
     state.themeOpen = false;
     render();
@@ -2048,6 +2104,7 @@ document.addEventListener("click", async (event) => {
     const name = button.dataset.setting;
     if (!(name in state.settings)) return;
     state.settings[name] = !state.settings[name];
+    if (state.openMenu === "display") state.openMenu = "";
     persistSettings();
   } else if (action === "menu-toggle") {
     const key = button.dataset.field;
@@ -2132,6 +2189,7 @@ document.addEventListener("click", async (event) => {
     await openSettings();
   } else if (action === "setting") {
     state.settings[button.dataset.setting] = button.dataset.value;
+    if (state.openMenu === "display") state.openMenu = "";
     persistSettings();
   } else if (action === "backup") {
     try {
@@ -2212,7 +2270,7 @@ document.addEventListener("click", async (event) => {
       const list = state.filters[group] || [];
       state.filters[group] = list.includes(value) ? list.filter((item) => item !== value) : list.concat(value);
     }
-    state.openMenu = "filters";
+    state.openMenu = "";
     render();
   } else if (action === "clear-filters") {
     state.filters = { kinds: [], priorities: [], labels: [], module: "" };
@@ -2504,9 +2562,9 @@ document.addEventListener("submit", async (event) => {
   };
   try {
     if (form.dataset.form === "project") {
-      const iconName = state.dialog?.icon || "folder";
+      const iconName = state.dialog?.icon || "home";
       const created = await call("create_project", { name: String(data.get("name") || "") });
-      if (iconName !== "folder") await call("update_project", { project: { ...created, icon: iconName } });
+      await call("update_project", { project: { ...created, icon: iconName, theme_grain: 0 } });
       state.projectId = created.id;
       localStorage.setItem("openboard.project", state.projectId);
       state.page = "board";
@@ -2595,6 +2653,24 @@ function clearPlaceLine() {
   });
 }
 
+function clearLaneLine() {
+  document.querySelectorAll(".lane.drop-before, .lane.drop-after").forEach((node) => {
+    node.classList.remove("drop-before", "drop-after");
+    delete node.dataset.dropSide;
+  });
+}
+
+function showLaneLine(event) {
+  clearLaneLine();
+  const lane = event.target.closest("[data-drop='lane']");
+  if (!lane || lane.dataset.lane === state.draggingLane) return;
+  const backlog = !lane.querySelector(".lane-head[data-lane-drag]");
+  const box = lane.getBoundingClientRect();
+  const after = backlog || event.clientX >= box.left + box.width / 2;
+  lane.classList.add(after ? "drop-after" : "drop-before");
+  lane.dataset.dropSide = after ? "after" : "before";
+}
+
 function showPlaceLine(lane, id, clientY) {
   clearPlaceLine();
   if (!lane) return null;
@@ -2607,6 +2683,7 @@ function showPlaceLine(lane, id, clientY) {
 
 document.addEventListener("dragend", () => {
   clearPlaceLine();
+  clearLaneLine();
   document.querySelectorAll(".lane.over, .card.dragging, .lane.dragging").forEach((node) => {
     node.classList.remove("over", "dragging");
   });
@@ -2625,11 +2702,7 @@ document.addEventListener("dragover", (event) => {
   if (state.draggingLane) {
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
-    const lane = event.target.closest("[data-drop='lane']");
-    document.querySelectorAll(".lane.over").forEach((node) => {
-      if (node !== lane) node.classList.remove("over");
-    });
-    if (lane && lane.dataset.lane !== state.draggingLane) lane.classList.add("over");
+    showLaneLine(event);
     return;
   }
   if (!state.dragging) return;
@@ -2649,7 +2722,9 @@ document.addEventListener("drop", async (event) => {
     const target = event.target.closest("[data-drop='lane']");
     const id = state.draggingLane;
     state.draggingLane = "";
-    document.querySelectorAll(".lane.over, .lane.dragging").forEach((node) => node.classList.remove("over", "dragging"));
+    const side = target?.dataset.dropSide || "before";
+    clearLaneLine();
+    document.querySelectorAll(".lane.dragging").forEach((node) => node.classList.remove("dragging"));
     if (!target || target.dataset.lane === id) return;
     const lanes = board()?.lanes || [];
     const dragged = lanes.find((lane) => lane.id === id);
@@ -2659,6 +2734,7 @@ document.addEventListener("drop", async (event) => {
     let index = rest.findIndex((lane) => lane.id === target.dataset.lane);
     if (onto?.status === "backlog") index = 0;
     else if (index < 0) index = rest.length;
+    else if (side === "after") index += 1;
     try {
       await call("move_lane", { id, index });
       await load();
@@ -2757,7 +2833,7 @@ document.addEventListener("keydown", (event) => {
     $("search-input")?.focus();
   } else if (event.ctrlKey && event.shiftKey && key === "n") {
     event.preventDefault();
-    state.dialog = { kind: "project", name: "", icon: "folder", query: "" };
+    state.dialog = { kind: "project", name: "", icon: "home", query: "" };
     render();
   } else if (event.ctrlKey && key === "n") {
     event.preventDefault();
@@ -2828,6 +2904,13 @@ document.addEventListener("keydown", (event) => {
       render();
       return;
     }
+    if (state.addingLane) {
+      event.preventDefault();
+      state.addingLane = false;
+      render.force = true;
+      render();
+      return;
+    }
     const field = event.target;
     const fieldType = (field?.type || "text").toLowerCase();
     const typingField = field && (field.tagName === "TEXTAREA" || (field.tagName === "INPUT" && fieldType !== "range" && fieldType !== "checkbox" && fieldType !== "hidden" && fieldType !== "button"));
@@ -2835,6 +2918,7 @@ document.addEventListener("keydown", (event) => {
       event.preventDefault();
       if (field.closest?.("form[data-form='lane']")) {
         state.addingLane = false;
+        render.force = true;
         render();
         return;
       }
@@ -3224,7 +3308,8 @@ window.addEventListener("resize", () => {
   if (state.openMenu) placeMenu();
   if (state.calendar) placeCalendar();
 });
-document.addEventListener("scroll", () => {
-  if (state.openMenu) placeMenu();
+document.addEventListener("scroll", (event) => {
+  const scrollingMenu = event.target && event.target.closest && event.target.closest(".menu-list");
+  if (state.openMenu && !scrollingMenu) placeMenu();
   if (state.calendar) placeCalendar();
 }, true);
