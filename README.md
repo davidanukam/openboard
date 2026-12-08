@@ -108,7 +108,20 @@ icon is chosen in Settings.
 
 ## Windows
 
-The same Rust core with a Tauri window, in `windows/`. Windows 10 or later. WebView2 draws the page and ships with Windows 11.
+### WinUI
+
+Download `OpenBoard-windows-x64.zip` (or `-arm64`) from
+[Releases](https://github.com/igorsyrbu/openboard/releases), unzip it anywhere, and run
+`OpenBoard.exe`. It needs Windows 10 version 2004 or later (Windows 11 for Mica).
+The archive includes the .NET and Windows App SDK runtimes. The Rust library uses the
+[Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist).
+`bin\openboard.exe` is the agent command.
+Settings › General › “Add openboard to PATH” makes it available in every terminal. Data lives in
+`%APPDATA%\OpenBoard\OpenBoard.sqlite`, in the same format as the Mac app's.
+
+### Tauri
+
+The same Rust core with a Tauri window, in `windows/src-tauri`. Windows 10 or later. WebView2 draws the page and ships with Windows 11.
 
 ```powershell
 git clone https://github.com/igorsyrbu/openboard
@@ -140,6 +153,22 @@ This builds the Rust core, generates the Swift bindings, builds the app, install
 `./build.sh --dmg` also writes `dist/OpenBoard-<version>.dmg`; `./build.sh --clean` removes all
 build output.
 
+On Windows, install Rust, the .NET 8 SDK, and Visual Studio 2022 Build Tools with the
+Desktop development with C++ workload and the Windows SDK. Run these commands from a
+Developer PowerShell at the repository root.
+
+```powershell
+Push-Location core
+cargo build --release --locked --lib --bin openboard
+Pop-Location
+dotnet publish windows/src/OpenBoard.App -c Release -r win-x64 -p:Platform=x64 `
+  -o dist/OpenBoard-windows-x64
+& .\dist\OpenBoard-windows-x64\OpenBoard.exe
+```
+
+To connect an MCP client on Windows, use the full path to `bin\openboard.exe` as the
+command and `mcp` as its only argument. It uses the same local database as the app.
+
 ## Agents
 
 ```bash
@@ -154,10 +183,10 @@ Agents use the same names and rules as the app, and archive instead of delete. T
 ## How it's built
 
 ```text
-SwiftUI app (Sources/OpenBoard) on macOS
-GTK app (linux/) on Linux
-Tauri window (windows/) on Windows
-   |  the same Rust core
+SwiftUI app (Sources/OpenBoard)    GTK 4 app (linux/, Rust)
+   |  Swift bindings (UniFFI)         |  direct crate dep
+WinUI 3 app (windows/, C#)         Tauri window (windows/src-tauri)
+   |  JSON C ABI (core/src/ffi.rs)    |  direct crate dep
 Rust core (core/): models, rules, SQLite, export and import, the agent command
 ```
 

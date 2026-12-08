@@ -86,34 +86,32 @@ fn take_store_option(args: &mut Vec<String>) -> Option<String> {
 /// `%APPDATA%\OpenBoard\`. Everywhere else it is the XDG data folder, `~/.local/share` unless
 /// `XDG_DATA_HOME` names another. A store left under the app's previous name is copied across once.
 pub fn default_store() -> String {
-    let path = data_directory().join("OpenBoard.sqlite");
+    let path = default_store_path();
+    // Data kept under the app's previous name comes along the first time.
     let _ = crate::previous::adopt_data(&path);
     path.to_string_lossy().into_owned()
 }
 
-fn data_directory() -> PathBuf {
-    #[cfg(target_os = "windows")]
-    {
-        let root = std::env::var_os("APPDATA")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."));
-        return root.join("OpenBoard");
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-        return home.join("Library").join("Application Support").join("OpenBoard");
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        let home = std::env::var("HOME").map(PathBuf::from).unwrap_or_default();
-        std::env::var("XDG_DATA_HOME")
-            .ok()
-            .map(PathBuf::from)
+/// Where the app keeps its data on this platform, and so where the command looks by default:
+/// `~/Library/Application Support/OpenBoard` on macOS, `%APPDATA%\OpenBoard` on Windows, and the XDG
+/// data folder elsewhere.
+pub fn default_store_path() -> PathBuf {
+    data_folder().join("OpenBoard").join("OpenBoard.sqlite")
+}
+
+fn data_folder() -> PathBuf {
+    let variable = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    if cfg!(target_os = "macos") {
+        variable("HOME").unwrap_or_default().join("Library/Application Support")
+    } else if cfg!(windows) {
+        variable("APPDATA")
+            .or_else(|| variable("USERPROFILE").map(|home| home.join("AppData").join("Roaming")))
+            .unwrap_or_default()
+    } else {
+        variable("XDG_DATA_HOME")
             .filter(|path| path.is_absolute())
-            .unwrap_or_else(|| home.join(".local/share"))
-            .join("OpenBoard")
+            .or_else(|| variable("HOME").map(|home| home.join(".local").join("share")))
+            .unwrap_or_default()
     }
 }
 
@@ -125,8 +123,13 @@ fn fail(message: &str) -> i32 {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_default_store_is_the_openboard_database() {
-        let path = super::default_store().replace('\\', "/");
-        assert!(path.ends_with("OpenBoard/OpenBoard.sqlite"), "{path}");
+    fn the_default_store_is_in_the_platform_data_folder() {
+        let path = super::default_store_path();
+        assert!(path.ends_with("OpenBoard/OpenBoard.sqlite"), "{}", path.display());
+        if cfg!(windows) {
+            assert!(path.to_string_lossy().contains("AppData") || std::env::var_os("APPDATA").is_some());
+        }
+        let store = super::default_store().replace('\\', "/");
+        assert!(store.ends_with("OpenBoard/OpenBoard.sqlite"), "{store}");
     }
 }
