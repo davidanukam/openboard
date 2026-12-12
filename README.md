@@ -34,24 +34,36 @@ then CPU and memory a minute after launch with the window open.
 - **Task panel** beside the board with Details and **History**: every change to a work item, one
   entry per change, what it was and what it became, with the time.
 - **Projects as spaces.** The sidebar shows one project at a time: Overview, Work items, Modules,
-  and Labels, then pins and folding sections. Swipe two fingers to the next project (⌥⌘→, ⌃1–⌃9)
-  and the window takes its colors.
+  and Labels, then pins and folding sections. Swipe two fingers, or press the mouse's back and
+  forward buttons, to change project (⌥⌘→, ⌃1–⌃9) and the window takes its colors.
 - **A theme per project**: up to three colors, a light or dark sidebar, transparency, and grain,
   with an SF Symbol or any emoji as its icon (⇧⌘T, ⌃⌘I).
 - **Home** (⌘0): what's overdue, due this week, and in progress across every project. Each
   project's Overview, Modules, and Labels show how much is done.
 - **⌘K** searches every project (titles, ids, notes, labels, modules; words in any order, any
-  language) and runs commands.
+  language), finds settings, and runs commands.
 - **Window**: ⌘S hides the sidebar and the window buttons with it, and it peeks in from the left
   edge; the sidebar resizes by its edge; the page sits in a frame on the theme (⌥⌘F). Liquid Glass
-  on macOS 26, with glass or solid cards.
+  on macOS 26, or solid: one setting for the interface, one for cards.
+- **Git commits**: link a local working tree in Project Settings, then enter a commit ID on a
+  task. Git supplies its full hash and exact committer timestamp, including timezone. The UI
+  shows seven characters; Copy Full Commit ID (⌥⌘C) copies the full hash. The timestamp is
+  read-only and right-aligned. The card shows Completed, Committed, and Commit ID with
+  matching property-row separators; dates use `dd MMM yyyy HH:mm` in the local timezone.
+  Click the ID to copy the full hash; right-click to change it.
+  Hide the commit date with ⌥⌘D. Settings > General > Open commits in selects OpenBoard,
+  GitHub, or GitNav (requires its commit-link handler). Creation and update timestamps
+  remain in History. Agents use
+  `openboard repository WEB /path/to/repo` and `--commit-id abc1234` (`--no-commit-id` unlinks).
+  Export format 10 retains resolved commits; repository paths stay local to this machine.
 - **Archive** work items: off the board and out of search, history kept, back in a click.
 - **Your data**: one SQLite file, export everything or one project as JSON (⇧⌘E, ⌥⌘E), import
   merged or replacing (⇧⌘I), and a daily JSON backup.
 - **Settings**: light, dark, or system; accent color; card density and what cards show; ten app
   icons in black and white.
 - **Agents**: the `openboard` command and its MCP server let Claude, Codex, or any agent list,
-  add, edit, move, and archive work items. The app shows each change within a second. See
+  add, edit, move, and archive work items, and claim one so two agents never take the same item;
+  cards show which agent holds it. The app shows each change within a second. See
   [AGENTS.md](AGENTS.md).
 - **Keyboard first**: every action has a menu item and a shortcut.
 
@@ -113,8 +125,7 @@ icon is chosen in Settings.
 Download `OpenBoard-windows-x64.zip` (or `-arm64`) from
 [Releases](https://github.com/igorsyrbu/openboard/releases), unzip it anywhere, and run
 `OpenBoard.exe`. It needs Windows 10 version 2004 or later (Windows 11 for Mica).
-The archive includes the .NET and Windows App SDK runtimes. The Rust library uses the
-[Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist).
+The archive includes the .NET and Windows App SDK runtimes; no separate redistributable is needed.
 `bin\openboard.exe` is the agent command.
 Settings › General › “Add openboard to PATH” makes it available in every terminal. Data lives in
 `%APPDATA%\OpenBoard\OpenBoard.sqlite`, in the same format as the Mac app's.
@@ -137,10 +148,24 @@ Shortcuts use Ctrl where the Mac uses ⌘: Ctrl+K search, Ctrl+N new work item, 
 
 Drag a lane by its header to reorder it. The lane menu renames it, sets what it counts as, moves it, or deletes it. The + after the last lane adds one. Home shows what is overdue, due this week, and in progress. Settings exports and imports the JSON file.
 
+### WSL
+
+From WSL, run the Windows `bin\openboard.exe` directly through WSL interop rather than installing
+the Linux `openboard` binary:
+
+```bash
+claude mcp add openboard -- /mnt/c/path/to/OpenBoard/bin/openboard.exe mcp
+```
+
+Installing the Linux binary inside WSL quietly uses its own store under `~/.local/share/OpenBoard/`,
+so edits never appear in the Windows app. Pointing the Linux binary at `/mnt/c/...` with `--store`
+is also unsafe because SQLite WAL mode is not safe across the WSL filesystem bridge. Running the
+Windows `.exe` from WSL avoids both issues and talks directly to the Windows app's store.
+
 ## Build from source
 
 Requirements: macOS 15 or later, the Xcode Command Line Tools (`xcode-select --install`), and
-Rust (`brew install rustup && rustup default stable`). Xcode itself isn't needed.
+Rust 1.91 or later (`brew install rustup && rustup default stable`). Xcode itself isn't needed.
 
 ```bash
 git clone https://github.com/igorsyrbu/openboard
@@ -174,6 +199,7 @@ command and `mcp` as its only argument. It uses the same local database as the a
 ```bash
 openboard help                                  # the guide, for people and agents
 openboard add WEB "Fix the footer links" --label Bug
+openboard claim WEB-12 --agent claude              # no other agent can take it now
 claude mcp add openboard -- openboard mcp       # or any MCP client
 ```
 
