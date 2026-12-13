@@ -35,8 +35,8 @@
     <None Include="../../LICENSES/Lucide-LICENSE.txt" Link="licenses/Lucide-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" Visible="false" />
     <None Include="$(PkgMicrosoft_WindowsAppSDK)/license.txt" Link="licenses/WindowsAppSDK-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" Visible="false" />
     <None Include="$(PkgMicrosoft_WindowsAppSDK)/NOTICE.txt" Link="licenses/WindowsAppSDK-NOTICE.txt" CopyToPublishDirectory="PreserveNewest" Visible="false" />
-    <None Include="$(CoreLibraryDir)openboard_core.dll" Condition="Exists('$(CoreLibraryDir)openboard_core.dll')" Link="openboard_core.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
-    <None Include="$(CoreLibraryDir)openboard.exe" Condition="Exists('$(CoreLibraryDir)openboard.exe')" Link="bin/openboard.exe" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(CoreLibraryDir)openboard_core.dll" Condition="Exists('$(CoreLibraryDir)openboard_core.dll')" Link="openboard_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(CoreLibraryDir)openboard.exe" Condition="Exists('$(CoreLibraryDir)openboard.exe')" Link="bin/openboard.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
   <Target Name="IncludeWinUIResources" BeforeTargets="AssignTargetPaths"
           DependsOnTargets="GetExtractMicrosoftWindowsAppSDKMsixFilesInputs"
@@ -51,8 +51,13 @@
             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
     </ItemGroup>
   </Target>
-  <Target Name="RequireNativeCoreForPublish" BeforeTargets="PrepareForPublish">
+  <Target Name="RequireNativeCore" BeforeTargets="BeforeBuild;PrepareForPublish">
     <Error Condition="!Exists('$(CoreLibraryDir)openboard_core.dll') or !Exists('$(CoreLibraryDir)openboard.exe')"
-           Text="Build the Rust DLL and openboard command for $(RuntimeIdentifier) first, or set CoreLibraryDir to their output directory." />
+           Text="Build the Rust DLL and openboard command first: from core/, cargo build --release --locked --lib --bin openboard. Or set CoreLibraryDir to their output directory." />
+  </Target>
+  <Target Name="CopyNativeCore" AfterTargets="Build">
+    <MakeDir Directories="$(OutDir)bin" />
+    <Copy SourceFiles="$(CoreLibraryDir)openboard_core.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(CoreLibraryDir)openboard.exe" DestinationFiles="$(OutDir)bin\openboard.exe" SkipUnchangedFiles="true" />
   </Target>
 </Project>
