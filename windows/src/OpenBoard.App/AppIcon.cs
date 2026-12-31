@@ -42,6 +42,7 @@ public static partial class AppIcon
             state.File = file;
             ApplyWindowIcons(window, state, file);
             if (refreshShortcuts) ShortcutIcons.Refresh(file);
+            else if (window is MainWindow && !Program.Launch.IsTest) ShortcutIcons.MatchExistingPins(file);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or COMException)
         {
@@ -132,8 +133,7 @@ public static partial class AppIcon
         var hwnd = WindowNative.GetWindowHandle(window);
         if (hwnd == nint.Zero) return;
 
-        // Keep the default AppUserModelID so existing pinned and Start Menu shortcuts keep matching
-        // the running window; WM_SETICON updates the title bar, Alt+Tab, and unpinned taskbar button.
+        // Explorer reads these handles for the running button. Keep them alive until replaced.
         var dpi = CurrentDpi(hwnd);
         var small = LoadImage(nint.Zero, file, ImageIcon, GetSystemMetricsForDpi(SmCxSmIcon, dpi), GetSystemMetricsForDpi(SmCySmIcon, dpi), LrLoadFromFile);
         var big = LoadImage(nint.Zero, file, ImageIcon, GetSystemMetricsForDpi(SmCxIcon, dpi), GetSystemMetricsForDpi(SmCyIcon, dpi), LrLoadFromFile);
