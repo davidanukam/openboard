@@ -24,8 +24,8 @@ public sealed class BoardView
     private const double EdgeZone = 64;
     private const double EdgeStep = 22;
     private static string NewTaskTooltip => L10n.Get("Board_NewTaskTip");
-    private const int InitialCardWindow = 24;
-    private const int CardWindowBatch = 20;
+    private const int InitialCardWindow = 14;
+    private const int CardWindowBatch = 6;
 
     private readonly MainWindow shell;
     private readonly Grid root = new() { Background = Ui.Solid(Microsoft.UI.Colors.Transparent) };

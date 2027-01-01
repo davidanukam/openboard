@@ -144,4 +144,50 @@ public class StoreTests
         Assert.Equal(Priority.Urgent, patched.Priority);
         Assert.Equal("2026-12-31", patched.DueDate);
     }
+
+    [Fact]
+    public void LocalTaskIndexesAndCachesStayConsistentAcrossMutations()
+    {
+        using var temp = new TempStore();
+        var project = temp.Store.CreateProject("Perf");
+        var lanes = temp.Store.Lanes(project.Id);
+        var todo = lanes.First(l => l.Status == TaskStatus.Todo);
+        var doing = lanes.First(l => l.Status == TaskStatus.Doing);
+        var label = temp.Store.CreateLabel(project.Id, "Fast", "teal");
+        var module = temp.Store.CreateModule(project.Id, "Core", "");
+        var model = temp.Model();
+        model.Destination = Destination.Project(project.Id);
+
+        var draft = new TaskDraft
+        {
+            ProjectId = project.Id,
+            LaneId = todo.Id,
+            Title = "Indexed card",
+            Notes = "Body",
+            Kind = TaskKind.Feature,
+            Priority = Priority.High,
+            DueDate = "2026-11-20",
+            ModuleId = module.Id,
+            LabelIds = new HashSet<string> { label.Id },
+        };
+        Assert.True(model.Create(draft));
+        var created = Assert.Single(model.Tasks);
+        Assert.Single(model.TasksInModule(module));
+        Assert.Single(model.TasksWithLabel(label));
+        Assert.Single(model.VisibleTasks(todo));
+
+        model.SelectedTaskId = created.Id;
+        Assert.Equal(created.Id, model.SelectedTask?.Id);
+
+        // Move updates local indexes and VisibleTasks caches without reloading.
+        model.MoveTask(created.Id, doing, 0);
+        Assert.Empty(model.VisibleTasks(todo));
+        Assert.Single(model.VisibleTasks(doing));
+        Assert.Equal(doing.Id, model.FindTaskById(created.Id)?.LaneId);
+
+        // Subtask progress and SubtasksOf track parent/child edits.
+        Assert.True(model.AddSubtask(created, "Child 1"));
+        Assert.Single(model.SubtasksOf(created));
+        Assert.Equal((0, 1), model.SubtaskProgress(created));
+    }
 }

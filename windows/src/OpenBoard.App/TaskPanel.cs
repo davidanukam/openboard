@@ -83,6 +83,14 @@ public sealed class TaskPanel
     private string? lastRenderKey;
     private string? cachedHistoryKey;
     private IReadOnlyList<TaskChange>? cachedHistory;
+    private bool parentChoicesLoaded;
+    private string? parentChoicesTaskId;
+    private string? parentChoicesProjectId;
+    private long parentChoicesRevision = -1;
+    private string? cachedStatusProjectId;
+    private long cachedStatusRevision = -1;
+    private string? cachedModuleProjectId;
+    private long cachedModuleRevision = -1;
 
     public FrameworkElement Element => root;
     private AppModel Model => shell.Model;
@@ -192,6 +200,7 @@ public sealed class TaskPanel
             Model.Save(task with { ModuleId = item.Tag as string }, task);
         };
         parent.Id("panel-parent");
+        parent.DropDownOpened += (_, _) => PopulateParentChoices();
         parent.SelectionChanged += (_, _) =>
         {
             if (syncing || Model.SelectedTask is not { } task || parent.SelectedItem is not ComboBoxItem item) return;
@@ -359,7 +368,46 @@ public sealed class TaskPanel
             label.Tip(text);
         }
         PopulateStaticChoices();
+        cachedStatusRevision = -1;
+        cachedModuleRevision = -1;
+        parentChoicesLoaded = false;
         dataRevision++;
+    }
+
+    private void PopulateParentChoices()
+    {
+        if (Model.SelectedTask is not { } task) return;
+        if (parentChoicesLoaded && parentChoicesTaskId == task.Id && parentChoicesProjectId == task.ProjectId && parentChoicesRevision == dataRevision)
+            return;
+        syncing = true;
+        try
+        {
+            parent.Items.Clear();
+            var noParent = new ComboBoxItem { Content = L10n.Get("Common_None"), Tag = null };
+            parent.Items.Add(noParent);
+            parent.SelectedItem = noParent;
+            foreach (var candidate in Model.TasksFor(task.ProjectId))
+            {
+                if (candidate.Id == task.Id) continue;
+                var item = new ComboBoxItem { Content = $"{Model.Identifier(candidate)} · {candidate.Title}", Tag = candidate.Id };
+                parent.Items.Add(item);
+                if (candidate.Id == task.ParentId) parent.SelectedItem = item;
+            }
+            if (task.ParentId is not null && ReferenceEquals(parent.SelectedItem, noParent) && Model.ParentOf(task) is { } archivedParent)
+            {
+                var item = new ComboBoxItem { Content = $"{Model.Identifier(archivedParent)} · {archivedParent.Title} (archived)", Tag = archivedParent.Id };
+                parent.Items.Add(item);
+                parent.SelectedItem = item;
+            }
+            parentChoicesLoaded = true;
+            parentChoicesTaskId = task.Id;
+            parentChoicesProjectId = task.ProjectId;
+            parentChoicesRevision = dataRevision;
+        }
+        finally
+        {
+            syncing = false;
+        }
     }
 
     private void ApplyDueDateFormat()
@@ -479,47 +527,57 @@ public sealed class TaskPanel
             if (themeChanged) notes.RefreshTheme();
             if (isNew) detailsScroll.ChangeView(null, 0, null, true);
 
-            status.Items.Clear();
-            foreach (var lane in Model.LanesFor(task.ProjectId))
+            if (themeChanged || cachedStatusProjectId != task.ProjectId || cachedStatusRevision != dataRevision)
             {
-                var item = new ComboBoxItem { Content = Ui.Row(8, Parts.StatusIcon(lane.Status), Ui.Text(lane.Name)), Tag = lane };
-                status.Items.Add(item);
-                if (lane.Id == task.LaneId) status.SelectedItem = item;
+                status.Items.Clear();
+                foreach (var lane in Model.LanesFor(task.ProjectId))
+                {
+                    status.Items.Add(new ComboBoxItem { Content = Ui.Row(8, Parts.StatusIcon(lane.Status), Ui.Text(lane.Name)), Tag = lane });
+                }
+                cachedStatusProjectId = task.ProjectId;
+                cachedStatusRevision = dataRevision;
             }
+            status.SelectedItem = status.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag is Lane lane && lane.Id == task.LaneId);
             kind.SelectedItem = kind.Items.OfType<ComboBoxItem>().FirstOrDefault(item => (TaskKind)item.Tag == task.Kind);
             priority.SelectedItem = priority.Items.OfType<ComboBoxItem>().FirstOrDefault(item => (Priority)item.Tag == task.Priority);
-            module.Items.Clear();
-            var none = new ComboBoxItem { Content = Ui.Text(L10n.Get("Common_None")), Tag = null };
-            module.Items.Add(none);
-            module.SelectedItem = none;
-            string? selectedModuleName = null;
-            foreach (var value in Model.ModulesFor(task.ProjectId))
+            if (themeChanged || cachedModuleProjectId != task.ProjectId || cachedModuleRevision != dataRevision)
             {
-                var item = new ComboBoxItem { Content = Ui.Text(value.Name), Tag = value.Id };
-                module.Items.Add(item);
-                if (value.Id == task.ModuleId)
+                module.Items.Clear();
+                var none = new ComboBoxItem { Content = Ui.Text(L10n.Get("Common_None")), Tag = null };
+                module.Items.Add(none);
+                foreach (var value in Model.ModulesFor(task.ProjectId))
                 {
-                    module.SelectedItem = item;
-                    selectedModuleName = value.Name;
+                    module.Items.Add(new ComboBoxItem { Content = Ui.Text(value.Name), Tag = value.Id });
                 }
+                cachedModuleProjectId = task.ProjectId;
+                cachedModuleRevision = dataRevision;
             }
+            var selectedModuleItem = task.ModuleId is null
+                ? module.Items.OfType<ComboBoxItem>().FirstOrDefault()
+                : module.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag as string, task.ModuleId))
+                  ?? module.Items.OfType<ComboBoxItem>().FirstOrDefault();
+            module.SelectedItem = selectedModuleItem;
+            var selectedModuleName = task.ModuleId is not null ? Model.ModuleOf(task)?.Name : null;
             ToolTipService.SetToolTip(module, selectedModuleName ?? L10n.Get("Panel_NoModule"));
+
+            // Populate Parent lazily on DropDownOpened instead of creating N ComboBoxItems on every task click.
+            parentChoicesLoaded = false;
+            parentChoicesTaskId = task.Id;
+            parentChoicesProjectId = task.ProjectId;
             parent.Items.Clear();
             var noParent = new ComboBoxItem { Content = L10n.Get("Common_None"), Tag = null };
             parent.Items.Add(noParent);
             parent.SelectedItem = noParent;
-            foreach (var candidate in Model.TasksFor(task.ProjectId).Where(t => t.Id != task.Id))
+            if (task.ParentId is not null && Model.ParentOf(task) is { } currentParent)
             {
-                var item = new ComboBoxItem { Content = $"{Model.Identifier(candidate)} · {candidate.Title}", Tag = candidate.Id };
-                parent.Items.Add(item);
-                if (candidate.Id == task.ParentId) parent.SelectedItem = item;
-            }
-            // An archived parent stays the parent, so it's shown; others can't be picked.
-            if (task.ParentId is not null && ReferenceEquals(parent.SelectedItem, noParent) && Model.ParentOf(task) is { } archivedParent)
-            {
-                var item = new ComboBoxItem { Content = $"{Model.Identifier(archivedParent)} · {archivedParent.Title} (archived)", Tag = archivedParent.Id };
-                parent.Items.Add(item);
-                parent.SelectedItem = item;
+                var suffix = currentParent.ArchivedAt is not null ? " (archived)" : "";
+                var currentItem = new ComboBoxItem
+                {
+                    Content = $"{Model.Identifier(currentParent)} · {currentParent.Title}{suffix}",
+                    Tag = currentParent.Id,
+                };
+                parent.Items.Add(currentItem);
+                parent.SelectedItem = currentItem;
             }
             due.Date = Day.Date(task.DueDate) is { } date ? new DateTimeOffset(date) : null;
             clearDue.Visibility = task.DueDate is null ? Visibility.Collapsed : Visibility.Visible;
@@ -563,17 +621,20 @@ public sealed class TaskPanel
         if (taskLabels.Count == 0) labels.Children.Add(Ui.Text(L10n.Get("Common_None"), 13, null, Ui.TextTertiary));
         foreach (var label in taskLabels) labels.Children.Add(Parts.LabelChip(label));
         var add = new Button { Content = Ui.Icon("", 10), Padding = new Thickness(6, 3, 6, 3) }.Tip(L10n.Get("Panel_EditLabelsTip")).Id("panel-labels");
-        var menu = Ui.Menu();
-        foreach (var label in Model.LabelsFor(task.ProjectId))
+        add.Flyout = Ui.LazyMenu(() =>
         {
-            menu.Items.Add(Ui.Toggle(label.Name, task.LabelIds.Contains(label.Id), _ =>
+            var menu = Ui.Menu();
+            foreach (var label in Model.LabelsFor(task.ProjectId))
             {
-                if (Model.SelectedTask is { } current) Model.ToggleLabel(label, current);
-            }));
-        }
-        if (menu.Items.Count > 0) menu.Items.Add(Ui.Separator());
-        menu.Items.Add(Ui.Item(L10n.Get("Panel_ManageLabels"), () => Model.ProjectBeingEdited = Model.ProjectOf(task), ""));
-        add.Flyout = menu;
+                menu.Items.Add(Ui.Toggle(label.Name, task.LabelIds.Contains(label.Id), _ =>
+                {
+                    if (Model.SelectedTask is { } current) Model.ToggleLabel(label, current);
+                }));
+            }
+            if (menu.Items.Count > 0) menu.Items.Add(Ui.Separator());
+            menu.Items.Add(Ui.Item(L10n.Get("Panel_ManageLabels"), () => Model.ProjectBeingEdited = Model.ProjectOf(task), ""));
+            return menu;
+        });
         labels.Children.Add(add);
     }
 
