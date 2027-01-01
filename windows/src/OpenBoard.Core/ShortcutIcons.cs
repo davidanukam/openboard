@@ -2,38 +2,92 @@ using System.Runtime.InteropServices;
 
 namespace OpenBoard.Core;
 
-/// Explorer can use the shortcut icon instead of WM_SETICON. Keep the default AppUserModelID
-/// so the running window still groups with its pin. Only run on an explicit icon change.
 public static partial class ShortcutIcons
 {
+    // Without an explicit identity Explorer can keep the launching shortcut's original
+    // icon for the entire process, ignoring subsequent WM_SETICON messages.
+    internal const string AppId = "OpenBoard.App";
+    private static string? launchingShortcut;
+
+    public static void InitializeTaskbar()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        // Setting an explicit ID replaces the startup title that holds the shortcut path.
+        launchingShortcut = LaunchingShortcut();
+        _ = SetCurrentProcessExplicitAppUserModelID(AppId);
+    }
+
     public static void Refresh(string icon)
     {
         if (!OperatingSystem.IsWindows() || Environment.ProcessPath is not { } exe) return;
+        if (launchingShortcut is { } shortcut) Update(shortcut, exe, icon);
         RefreshFolders(ShortcutFolders(), exe, icon);
+    }
+
+    // Include a shortcut outside the standard folders without searching the user's drive.
+    private static unsafe string? LaunchingShortcut()
+    {
+        const uint titleIsLinkName = 0x800;
+        StartupInfo info = default;
+        GetStartupInfoW(&info);
+        if ((info.Flags & titleIsLinkName) == 0) return null;
+        var path = Marshal.PtrToStringUni(info.Title);
+        return path is not null && Path.IsPathFullyQualified(path) && path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)
+            ? path : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StartupInfo
+    {
+        public uint Size;
+        public nint Reserved, Desktop, Title;
+        public uint X, Y, Width, Height, Columns, Rows, Fill, Flags;
+        public ushort Show, ReservedSize;
+        public nint ReservedBytes, Input, Output, Error;
+    }
+
+    [LibraryImport("kernel32.dll")]
+    private static unsafe partial void GetStartupInfoW(StartupInfo* info);
+
+    private static string? PinsFolder()
+    {
+        var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        return roaming.Length == 0 ? null : Path.Combine(roaming, @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+    }
+
+    public static void MatchExistingPins(string icon)
+    {
+        if (OperatingSystem.IsWindows() && Environment.ProcessPath is { } exe && PinsFolder() is { } pins)
+            RefreshFolders([pins], exe, icon);
     }
 
     internal static IEnumerable<string> ShortcutFolders()
     {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        bool Add(string path) => path.Length > 0 && seen.Add(path);
+        foreach (var location in new[] { Environment.SpecialFolder.StartMenu, Environment.SpecialFolder.CommonStartMenu })
+        {
+            var root = Environment.GetFolderPath(location);
+            if (root.Length == 0) continue;
+            yield return root;
+            foreach (var folder in Subfolders(root)) yield return folder;
+        }
+        yield return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        yield return Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
+        if (PinsFolder() is { } pins) yield return pins;
+    }
 
-        var programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
-        if (Add(programs)) yield return programs;
-        if (programs.Length > 0)
+    internal static IEnumerable<string> Subfolders(string root)
+    {
+        if (!Directory.Exists(root)) yield break;
+        var options = new EnumerationOptions
         {
-            var programGroup = Path.Combine(programs, "OpenBoard");
-            if (Add(programGroup)) yield return programGroup;
-        }
-        var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        if (Add(desktop)) yield return desktop;
-        var commonDesktop = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
-        if (Add(commonDesktop)) yield return commonDesktop;
-        var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        if (roaming.Length > 0)
-        {
-            var pins = Path.Combine(roaming, @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
-            if (Add(pins)) yield return pins;
-        }
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+        };
+        string[] folders;
+        try { folders = Directory.GetDirectories(root, "*", options); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { yield break; }
+        foreach (var folder in folders) yield return folder;
     }
 
     internal static int RefreshFolders(IEnumerable<string> folders, string exe, string icon)
@@ -119,11 +173,15 @@ public static partial class ShortcutIcons
                 if (((delegate* unmanaged[Stdcall]<nint, char*, int, int*, int>)shell[getIconLocation])
                     (link, buffer, capacity, &index) != 0 || index != 0) return false;
                 var current = new string(buffer);
-                if (NormalizePath(current).Equals(NormalizePath(icon), StringComparison.OrdinalIgnoreCase) || !ManagedIcon(current, exe, icon))
-                    return false;
-                if (((delegate* unmanaged[Stdcall]<nint, char*, int, int>)shell[setIconLocation])(link, location, 0) != 0 ||
-                    ((delegate* unmanaged[Stdcall]<nint, char*, int, int>)persist[save])(file, name, 1) != 0)
-                    return false;
+                if (!ManagedIcon(current, exe, icon)) return false;
+                var changed = SetMissingAppId(link);
+                if (!NormalizePath(current).Equals(NormalizePath(icon), StringComparison.OrdinalIgnoreCase))
+                {
+                    if (((delegate* unmanaged[Stdcall]<nint, char*, int, int>)shell[setIconLocation])(link, location, 0) != 0)
+                        return false;
+                    changed = true;
+                }
+                if (!changed || ((delegate* unmanaged[Stdcall]<nint, char*, int, int>)persist[save])(file, name, 1) != 0) return false;
                 const int updateItem = 0x2000;
                 const uint pathW = 5;
                 SHChangeNotify(updateItem, pathW, (nint)name, 0);
@@ -137,6 +195,46 @@ public static partial class ShortcutIcons
             if (link != 0) Marshal.Release(link);
         }
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PropertyKey { public Guid Format; public uint Id; }
+
+    // PROPVARIANT on x64 and ARM64. The string is borrowed only during SetValue.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PropVariant { public ushort Type, Reserved1, Reserved2, Reserved3; public nint Data, Extra; }
+
+    private static unsafe bool SetMissingAppId(nint link)
+    {
+        var propertyStore = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
+        if (Marshal.QueryInterface(link, ref propertyStore, out var store) != 0) return false;
+        try
+        {
+            const int getValue = 5, setValue = 6;
+            var methods = *(nint**)store;
+            var key = new PropertyKey { Format = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = 5 };
+            PropVariant current = default;
+            if (((delegate* unmanaged[Stdcall]<nint, PropertyKey*, PropVariant*, int>)methods[getValue])(store, &key, &current) < 0)
+                return false;
+            // Preserve an identity supplied by an installer or a custom launcher.
+            if (current.Type != 0)
+            {
+                PropVariantClear(&current);
+                return false;
+            }
+            fixed (char* id = AppId)
+            {
+                var value = new PropVariant { Type = 31 /* VT_LPWSTR */, Data = (nint)id };
+                return ((delegate* unmanaged[Stdcall]<nint, PropertyKey*, PropVariant*, int>)methods[setValue])(store, &key, &value) >= 0;
+            }
+        }
+        finally { Marshal.Release(store); }
+    }
+
+    [LibraryImport("ole32.dll")]
+    private static unsafe partial int PropVariantClear(PropVariant* value);
+
+    [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int SetCurrentProcessExplicitAppUserModelID(string id);
 
     [LibraryImport("ole32.dll")]
     private static partial int CoCreateInstance(ref Guid clsid, nint outer, uint context, ref Guid iid, out nint result);

@@ -85,6 +85,42 @@ public class ShortcutIconTests
     }
 
     [Fact]
+    public void ExistingIconGetsMatchingTaskbarIdentityOnce()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var folder = Directory.CreateTempSubdirectory("OpenBoard pins ");
+        try
+        {
+            var exe = Environment.ProcessPath!;
+            var icon = AppIconArt.EnsureIconFile(folder.FullName, AppIconStyle.Stack, AppIconLook.Light);
+            var path = Path.Combine(folder.FullName, "Existing pin.lnk");
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true)!)!;
+            dynamic link = shell.CreateShortcut(path);
+            link.TargetPath = exe;
+            link.IconLocation = icon + ",0";
+            link.Save();
+            Assert.True(ShortcutIcons.Update(path, exe, icon));
+            Assert.False(ShortcutIcons.Update(path, exe, icon));
+            dynamic explorer = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application", true)!)!;
+            dynamic item = explorer.NameSpace(folder.FullName).ParseName(Path.GetFileName(path));
+            Assert.Equal(ShortcutIcons.AppId, (string)item.ExtendedProperty("System.AppUserModel.ID"));
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Fact]
+    public void IncludesNestedProgramGroups()
+    {
+        var root = Directory.CreateTempSubdirectory("OpenBoard groups ");
+        try
+        {
+            var group = root.CreateSubdirectory(Path.Combine("Programs", "Work", "Planning"));
+            Assert.Contains(group.FullName, ShortcutIcons.Subfolders(root.FullName));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public void ShortcutFoldersIncludesDesktopStartMenuAndTaskbarPins()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -93,5 +129,8 @@ public class ShortcutIconTests
         if (desktop.Length > 0) Assert.Contains(desktop, folders, StringComparer.OrdinalIgnoreCase);
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
         if (programs.Length > 0) Assert.Contains(programs, folders, StringComparer.OrdinalIgnoreCase);
+        var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        if (roaming.Length > 0)
+            Assert.Contains(Path.Combine(roaming, @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"), folders, StringComparer.OrdinalIgnoreCase);
     }
 }

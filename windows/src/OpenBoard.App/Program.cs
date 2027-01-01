@@ -12,6 +12,7 @@ public static class Program
     public static int Main(string[] args)
     {
         Launch = Launch.FromEnvironment();
+        ShortcutIcons.InitializeTaskbar();
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log($"fatal: {e.ExceptionObject}");
         Log("starting");
         try
