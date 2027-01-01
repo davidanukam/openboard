@@ -225,7 +225,7 @@ Headline gaps:
 |---|---|---|---|
 | Export all data to JSON | ✅ ⇧⌘E | ✅ Ctrl+Shift+E | ✅ Ctrl+Shift+E |
 | Export one project | ✅ Project menu | ✅ Project menu | ✅ Project menu |
-| Import with Merge / Replace All | ✅ mode alert, summary alert; no backup before Replace All | ✅ mode dialog, summary dialog; no backup before Replace All | ✅ confirm dialog (merge default); Replace writes a safety backup first; summary in a generic message dialog |
+| Import with Merge / Replace All | ✅ mode alert, summary alert; no backup before Replace All | ✅ mode dialog, summary dialog, backup before Replace All | ✅ confirm dialog (merge default); Replace writes a safety backup first; summary in a generic message dialog |
 | Import older export versions (v1–16) | ✅ same core importer | ✅ | ✅ |
 | Import from Jira CSV, Linear CSV, or GitHub JSON | ❌ GUI · ✅ CLI (`import-file`) | ❌ GUI · ✅ CLI (`import-file`) | ❌ GUI · ✅ CLI (`import-file`) |
 | Automatic daily backup, keep newest 14, Back Up Now | ◐ checked only when the app opens, not while it stays open; Back Up Now in the Data pane | ✅ hourly timer + Data pane button | ◐ startup/hourly check, keeps 14 (pre-import backups count, and one skips that day's automatic backup); no Back Up Now, no on/off setting |

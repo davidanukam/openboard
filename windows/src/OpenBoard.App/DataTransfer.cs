@@ -91,7 +91,10 @@ public static class DataTransfer
             ContentDialogResult.Secondary => ImportMode.Replace,
             _ => null,
         };
-        if (mode is not { } chosen || shell.Model.ImportJson(json, chosen) is not { } summary) return;
+        if (mode is not { } chosen) return;
+        // Replace can't be undone from the app: keep what was here first, or don't replace.
+        if (chosen == ImportMode.Replace && !Backups.BackUp(shell.Model)) return;
+        if (shell.Model.ImportJson(json, chosen) is not { } summary) return;
         if (shell.IsClosing) return;
         var missing = shell.Model.RestoreAttachments(path)?.Missing ?? 0;
         var note = missing > 0 ? " " + L10n.Format("Transfer_MissingAttachments", Day.Counted(missing, "attached file")) : "";
