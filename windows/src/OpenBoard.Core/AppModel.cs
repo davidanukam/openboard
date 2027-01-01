@@ -304,7 +304,7 @@ public sealed class AppModel : INotifyPropertyChanged
     {
         var cutoff = lane.Status == TaskStatus.Done ? doneCutoff : null;
         var key = (lane.Id, LaneVersion(lane.Id), filterVersion, cutoff);
-        if (visibleCache.TryGetValue(key, out var cached)) return cached;
+        if (visibleCache.TryGetValue(key, out var cached)) return new List<TaskItem>(cached);
         var source = TasksIn(lane);
         var result = new List<TaskItem>(source.Count);
         var hasFilters = HasActiveFilters;
@@ -315,7 +315,7 @@ public sealed class AppModel : INotifyPropertyChanged
             if (cutoff is { } cut && task.CompletedAt is { } completed && completed < cut) continue;
             result.Add(task);
         }
-        if (cutoff is null) visibleCache[key] = result;
+        if (cutoff is null) visibleCache[key] = new List<TaskItem>(result);
         return result;
     }
 
@@ -424,13 +424,13 @@ public sealed class AppModel : INotifyPropertyChanged
     public List<TaskItem> TasksWithLabel(TaskLabel label)
     {
         EnsureAggregateIndexes();
-        return tasksByLabelCache.TryGetValue(label.Id, out var list) ? list : new List<TaskItem>(0);
+        return tasksByLabelCache.TryGetValue(label.Id, out var list) ? new List<TaskItem>(list) : new List<TaskItem>(0);
     }
 
     public List<TaskItem> TasksInModule(Module module)
     {
         EnsureAggregateIndexes();
-        return tasksByModuleCache.TryGetValue(module.Id, out var list) ? list : new List<TaskItem>(0);
+        return tasksByModuleCache.TryGetValue(module.Id, out var list) ? new List<TaskItem>(list) : new List<TaskItem>(0);
     }
 
     public TaskItem? ParentOf(TaskItem task) =>
@@ -826,7 +826,12 @@ public sealed class AppModel : INotifyPropertyChanged
 
     private void ReplaceLocally(TaskItem task, int index)
     {
-        var previous = index >= 0 && index < tasksList.Count ? tasksList[index] : null;
+        if (index < 0 || index >= tasksList.Count || tasksList[index].Id != task.Id)
+        {
+            ReloadTasks();
+            return;
+        }
+        var previous = tasksList[index];
         tasksList[index] = task;
         tasksById[task.Id] = task;
         if (tasksByProject.TryGetValue(task.ProjectId, out var projectList))
@@ -834,7 +839,7 @@ public sealed class AppModel : INotifyPropertyChanged
             var pi = projectList.FindIndex(item => item.Id == task.Id);
             if (pi >= 0) projectList[pi] = task;
         }
-        if (previous is not null && previous.LaneId != task.LaneId)
+        if (previous.LaneId != task.LaneId)
         {
             if (tasksByLane.TryGetValue(previous.LaneId, out var prevLane))
                 prevLane.RemoveAll(item => item.Id == task.Id);
@@ -876,6 +881,11 @@ public sealed class AppModel : INotifyPropertyChanged
         taskIndexById[task.Id] = tasksList.Count;
         tasksList.Add(task);
         tasksById[task.Id] = task;
+        if (tasksByProject.TryGetValue(task.ProjectId, out var projectList))
+        {
+            if (atTop) projectList.Insert(0, task);
+            else projectList.Add(task);
+        }
         if (IsFirstBoard && tasksList.Count > 0) firstTaskAdded = true;
         tasksVersion++;
         aggregatesVersion = -1;
@@ -903,6 +913,11 @@ public sealed class AppModel : INotifyPropertyChanged
         if (taskIndexById.TryGetValue(moved.Id, out var tidx) && tidx < tasksList.Count)
             tasksList[tidx] = moved;
         tasksById[moved.Id] = moved;
+        if (tasksByProject.TryGetValue(moved.ProjectId, out var projectList))
+        {
+            var pi = projectList.FindIndex(item => item.Id == moved.Id);
+            if (pi >= 0) projectList[pi] = moved;
+        }
         if (refreshBlocked)
         {
             blockedTaskIds = (Attempt(() => Store.BlockedTaskIds(destination.ProjectId)) ?? new List<string>()).ToHashSet(StringComparer.Ordinal);

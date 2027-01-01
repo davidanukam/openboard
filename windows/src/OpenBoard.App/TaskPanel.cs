@@ -561,23 +561,31 @@ public sealed class TaskPanel
             ToolTipService.SetToolTip(module, selectedModuleName ?? L10n.Get("Panel_NoModule"));
 
             // Populate Parent lazily on DropDownOpened instead of creating N ComboBoxItems on every task click.
+            // If a render arrives while the dropdown is already open, rebuild the full list instead of collapsing it.
             parentChoicesLoaded = false;
             parentChoicesTaskId = task.Id;
             parentChoicesProjectId = task.ProjectId;
-            parent.Items.Clear();
-            var noParent = new ComboBoxItem { Content = L10n.Get("Common_None"), Tag = null };
-            parent.Items.Add(noParent);
-            parent.SelectedItem = noParent;
-            if (task.ParentId is not null && Model.ParentOf(task) is { } currentParent)
+            if (parent.IsDropDownOpen)
             {
-                var suffix = currentParent.ArchivedAt is not null ? " (archived)" : "";
-                var currentItem = new ComboBoxItem
+                PopulateParentChoices();
+            }
+            else
+            {
+                parent.Items.Clear();
+                var noParent = new ComboBoxItem { Content = L10n.Get("Common_None"), Tag = null };
+                parent.Items.Add(noParent);
+                parent.SelectedItem = noParent;
+                if (task.ParentId is not null && Model.ParentOf(task) is { } currentParent)
                 {
-                    Content = $"{Model.Identifier(currentParent)} · {currentParent.Title}{suffix}",
-                    Tag = currentParent.Id,
-                };
-                parent.Items.Add(currentItem);
-                parent.SelectedItem = currentItem;
+                    var suffix = currentParent.ArchivedAt is not null ? " (archived)" : "";
+                    var currentItem = new ComboBoxItem
+                    {
+                        Content = $"{Model.Identifier(currentParent)} · {currentParent.Title}{suffix}",
+                        Tag = currentParent.Id,
+                    };
+                    parent.Items.Add(currentItem);
+                    parent.SelectedItem = currentItem;
+                }
             }
             due.Date = Day.Date(task.DueDate) is { } date ? new DateTimeOffset(date) : null;
             clearDue.Visibility = task.DueDate is null ? Visibility.Collapsed : Visibility.Visible;
